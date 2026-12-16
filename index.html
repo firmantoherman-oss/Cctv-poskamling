@@ -2,459 +2,338 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>AI CCTV Poskamling ESP32-S3</title>
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/posenet@2.2.2/dist/posenet.min.js"></script>
   <style>
-    * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
-    body { margin: 0; padding: 12px; background: #0f172a; color: #f8fafc; }
-    .container { max-width: 1100px; margin: 0 auto; }
-    h2 { margin: 0 0 12px 0; font-size: 1.25rem; color: #38bdf8; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
-    .card { background: #1e293b; border-radius: 10px; padding: 12px; margin-bottom: 12px; border: 1px solid #334155; }
-    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-    input[type="text"] { flex: 1; min-width: 180px; padding: 9px 12px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #fff; font-size: 0.9rem; }
-    button { padding: 9px 14px; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.85rem; transition: 0.2s; color: #fff; }
-    button:active { transform: scale(0.97); }
-    .btn-blue { background: #0284c7; } .btn-blue:hover { background: #0369a1; }
-    .btn-green { background: #16a34a; } .btn-green:hover { background: #15803d; }
-    .btn-red { background: #dc2626; } .btn-red:hover { background: #b91c1c; }
-    .btn-amber { background: #d97706; } .btn-amber:hover { background: #b45309; }
-    .btn-purple { background: #7c3aed; } .btn-purple:hover { background: #6d28d9; }
-    .btn-gray { background: #475569; } .btn-gray:hover { background: #334155; }
-    .video-wrap { position: relative; width: 100%; max-width: 720px; margin: 0 auto; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 4/3; display: flex; align-items: center; justify-content: center; }
-    #camStream { width: 100%; height: 100%; object-fit: contain; display: block; }
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --success: #10b981;
+      --danger: #ef4444;
+      --warning: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 14px; max-width: 720px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--card-border); }
+    h1 { font-size: 1.15rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .badge { font-size: 0.78rem; padding: 4px 10px; border-radius: 999px; background: #334155; color: #cbd5e1; font-weight: 600; }
+    .badge.online { background: rgba(16, 185, 129, 0.2); color: #34d399; border: 1px solid #10b981; }
+    .card { background: var(--card); border: 1px solid var(--card-border); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+    .mode-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+    .tab-btn { padding: 10px; border: 1px solid var(--card-border); border-radius: 10px; background: #0f172a; color: var(--muted); font-weight: 600; cursor: pointer; font-size: 0.85rem; }
+    .tab-btn.active-local { background: rgba(59, 130, 246, 0.2); color: #60a5fa; border-color: var(--primary); }
+    .tab-btn.active-tunnel { background: rgba(16, 185, 129, 0.2); color: #34d399; border-color: var(--success); }
+    .input-group { margin-bottom: 10px; }
+    .input-group label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
+    .input-group input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--card-border); background: #0f172a; color: var(--text); font-size: 0.9rem; }
+    .btn { width: 100%; padding: 11px; border: none; border-radius: 10px; font-weight: 600; font-size: 0.9rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; transition: opacity 0.15s; }
+    .btn:active { opacity: 0.8; }
+    .btn-primary { background: var(--primary); color: white; }
+    .btn-success { background: var(--success); color: white; }
+    .btn-danger { background: var(--danger); color: white; }
+    .btn-warning { background: var(--warning); color: #0f172a; }
+    .btn-secondary { background: #334155; color: white; }
+    .video-box { position: relative; width: 100%; aspect-ratio: 4/3; background: #020617; border-radius: 12px; overflow: hidden; display: flex; align-items: center; justify-content: center; border: 1px solid var(--card-border); }
+    #videoStream { width: 100%; height: 100%; object-fit: contain; display: none; }
     #aiCanvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
-    .badge { padding: 4px 10px; border-radius: 20px; font-size: 0.78rem; font-weight: 600; background: #334155; }
-    .badge.ok { background: #15803d; color: #dcfce7; }
-    .badge.warn { background: #b45309; color: #fef3c7; }
-    .tunnel-box { display: none; background: #0f172a; border: 1px dashed #38bdf8; border-radius: 8px; padding: 12px; margin-top: 10px; }
-    .tunnel-box.show { display: block; }
-    .tunnel-grid { display: grid; grid-template-columns: 1fr; gap: 8px; margin-bottom: 10px; }
-    label { font-size: 0.8rem; color: #94a3b8; display: block; margin-bottom: 3px; }
-    .gallery-panel { display: none; margin-top: 12px; }
-    .gallery-panel.show { display: block; }
-    .sd-viewer { width: 100%; max-width: 640px; margin: 10px auto; background: #000; border-radius: 8px; overflow: hidden; text-align: center; }
-    #sdPreviewImg { width: 100%; max-height: 420px; object-fit: contain; display: block; margin: 0 auto; }
-    .file-list { max-height: 240px; overflow-y: auto; border: 1px solid #334155; border-radius: 6px; margin-top: 8px; }
-    .file-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-bottom: 1px solid #1e293b; cursor: pointer; font-size: 0.85rem; }
-    .file-item:hover, .file-item.active { background: #334155; }
-    .status-bar { font-size: 0.82rem; color: #cbd5e1; margin-top: 8px; }
+    .placeholder { text-align: center; color: var(--muted); font-size: 0.9rem; padding: 20px; }
+    .controls-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+    .gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin-top: 12px; }
+    .gallery-item { background: #0f172a; border: 1px solid var(--card-border); border-radius: 8px; overflow: hidden; text-align: center; }
+    .gallery-item img { width: 100%; height: 100px; object-fit: cover; display: block; }
+    .gallery-item .meta { padding: 6px; font-size: 0.72rem; color: var(--muted); word-break: break-all; }
+    .gallery-item button { width: 100%; padding: 5px; border: none; background: rgba(239, 68, 68, 0.2); color: #f87171; font-size: 0.75rem; cursor: pointer; }
+    .hidden { display: none !important; }
+    .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #1e293b; border: 1px solid #475569; color: #f8fafc; padding: 10px 18px; border-radius: 999px; font-size: 0.85rem; z-index: 999; box-shadow: 0 10px 25px rgba(0,0,0,0.5); opacity: 0; transition: opacity 0.25s; pointer-events: none; }
+    .toast.show { opacity: 1; }
   </style>
 </head>
 <body>
-<div class="container">
-  <h2>
-    <span>🛡️ AI CCTV Poskamling ESP32-S3</span>
-    <span id="connBadge" class="badge">Menunggu Koneksi</span>
-  </h2>
 
-  <div class="card">
-    <div class="row">
-      <input type="text" id="espIp" placeholder="IP Lokal ESP32 (contoh: 10.89.200.115)" value="10.89.200.115" />
-      <button class="btn-blue" onclick="connectLocal()">🔌 Hubungkan IP Lokal</button>
-      <button class="btn-green" onclick="toggleTunnelBox()">🌐 Mode Tunnel (Beda Jaringan)</button>
-    </div>
+<header>
+  <h1>📹 AI CCTV POSKAMLING</h1>
+  <span id="statusBadge" class="badge">⚪ Menunggu Koneksi</span>
+</header>
 
-    <div id="tunnelBox" class="tunnel-box">
-      <div style="font-size:0.85rem; color:#38bdf8; margin-bottom:8px; font-weight:600;">
-        Tempel 3 Link Cloudflare Tunnel dari Termux / Laptop (https://xxxx.trycloudflare.com):
-      </div>
-      <div class="tunnel-grid">
-        <div>
-          <label>1. Link Port 80 (Kontrol, Sirine, Talk & Galeri SD):</label>
-          <input type="text" id="tPort80" placeholder="https://xxxx.trycloudflare.com" />
-        </div>
-        <div>
-          <label>2. Link Port 81 (Video Stream):</label>
-          <input type="text" id="tPort81" placeholder="https://yyyy.trycloudflare.com" />
-        </div>
-        <div>
-          <label>3. Link Port 82 (Audio Out):</label>
-          <input type="text" id="tPort82" placeholder="https://zzzz.trycloudflare.com" />
-        </div>
-      </div>
-      <div class="row">
-        <button class="btn-green" onclick="applyTunnel()">✅ Aktifkan & Simpan Link Tunnel</button>
-        <button class="btn-blue" onclick="copyShareLink()">📋 Salin Link Bagikan ke Teman</button>
-      </div>
-    </div>
-    <div id="statusText" class="status-bar">Status: Siap. Pilih Hubungkan IP Lokal atau Mode Tunnel.</div>
+<div class="card">
+  <div class="mode-tabs">
+    <button id="btnTabLocal" class="tab-btn active-local" onclick="switchMode('local')">🏠 IP Lokal (1 WiFi)</button>
+    <button id="btnTabTunnel" class="tab-btn" onclick="switchMode('tunnel')">🌐 Mode Tunnel (Beda Jaringan)</button>
   </div>
 
-  <div class="card" id="mainViewport">
-    <div class="video-wrap">
-      <img id="camStream" crossorigin="anonymous" alt="Menunggu Video Kamera ESP32-S3..." />
-      <canvas id="aiCanvas"></canvas>
+  <div id="panelLocal">
+    <div class="input-group">
+      <label>Alamat IP ESP32-S3 (Contoh: 10.89.200.115)</label>
+      <input type="text" id="localIp" value="10.89.200.115" placeholder="10.89.200.115" />
     </div>
-
-    <div class="row" style="margin-top:12px; justify-content:center;">
-      <button class="btn-purple" id="btnAi" onclick="toggleAI()">🤖 AI Deteksi: MEMUAT...</button>
-      <button class="btn-blue" onclick="captureToSD()">📸 Foto ke SD</button>
-      <button class="btn-red" onclick="triggerSiren()">🚨 Sirine</button>
-      <button class="btn-amber" id="btnTalk" onmousedown="startTalk()" onmouseup="stopTalk()" ontouchstart="startTalk(event)" ontouchend="stopTalk(event)">🎙️ Tahan Bicara</button>
-      <button class="btn-gray" id="btnListen" onclick="toggleListen()">🔊 Dengar Suara: OFF</button>
-      <button class="btn-green" onclick="toggleGallery()">📂 Galeri SD</button>
-      <button class="btn-gray" onclick="toggleFullscreen()">⛶ Layar Penuh</button>
-    </div>
+    <button class="btn btn-primary" onclick="connectLocal()">🔌 Hubungkan IP Lokal</button>
   </div>
 
-  <div class="card gallery-panel" id="galleryPanel">
-    <div class="row" style="justify-content:space-between;">
-      <strong style="color:#38bdf8;">📂 Galeri & Playback MicroSD ESP32-S3</strong>
-      <div class="row">
-        <button class="btn-blue" onclick="loadSdFiles()">🔄 Refresh Daftar</button>
-        <button class="btn-green" onclick="playAllSd()">▶ Play Semua (400ms)</button>
-        <button class="btn-gray" onclick="stopPlaySd()">⏹ Stop</button>
-        <button class="btn-amber" onclick="downloadCurrentSd()">💾 Simpan Foto</button>
-        <button class="btn-red" onclick="deleteCurrentSd()">🗑️ Hapus</button>
-      </div>
+  <div id="panelTunnel" class="hidden">
+    <div class="input-group">
+      <label>1. Link Port 80 (Kontrol & Galeri SD)</label>
+      <input type="url" id="urlP80" placeholder="https://xxxx.trycloudflare.com" />
     </div>
-    <div class="sd-viewer">
-      <img id="sdPreviewImg" alt="Pilih foto dari daftar di bawah" />
+    <div class="input-group">
+      <label>2. Link Port 81 (Live Video Stream)</label>
+      <input type="url" id="urlP81" placeholder="https://yyyy.trycloudflare.com" />
     </div>
-    <div id="sdInfoText" class="status-bar">Klik foto di bawah untuk melihat atau tekan Play Semua.</div>
-    <div id="sdFileList" class="file-list"></div>
+    <div class="input-group">
+      <label>3. Link Port 82 (Audio Mic INMP441)</label>
+      <input type="url" id="urlP82" placeholder="https://zzzz.trycloudflare.com" />
+    </div>
+    <button class="btn btn-success" onclick="connectTunnel()">✅ Aktifkan & Simpan Link Tunnel</button>
+    <button class="btn btn-primary" style="margin-top:8px;" onclick="copyShareLink()">📋 Salin Link Bagikan ke Teman (WA / Telegram)</button>
   </div>
 </div>
 
-<audio id="audioPlayer" crossorigin="anonymous"></audio>
+<div class="card">
+  <div class="video-box">
+    <div id="videoPlaceholder" class="placeholder">📷 Menunggu Video Stream...<br><small>Pastikan koneksi lokal atau 3 link tunnel sudah diaktifkan</small></div>
+    <img id="videoStream" alt="Live CCTV" />
+    <canvas id="aiCanvas"></canvas>
+  </div>
+
+  <div class="controls-grid">
+    <button class="btn btn-danger" onclick="sendCmd('/siren')">🚨 Bunyikan Sirine</button>
+    <button class="btn btn-warning" onclick="sendCmd('/capture')">📸 Ambil Foto ke SD</button>
+    <button class="btn btn-secondary" id="btnAudio" onclick="toggleAudio()">🔊 Dengar Suara Mic</button>
+    <button class="btn btn-primary" id="btnTalk" onmousedown="startTalk()" onmouseup="stopTalk()" ontouchstart="startTalk()" ontouchend="stopTalk()">🎙️ Tahan Bicara</button>
+  </div>
+  <div style="margin-top:8px;">
+    <button class="btn btn-secondary" onclick="loadGallery()">📂 Buka Galeri Playback MicroSD</button>
+  </div>
+</div>
+
+<div id="galleryCard" class="card hidden">
+  <h3 style="font-size:0.95rem; margin-bottom:6px;">🗂️ Rekaman Foto MicroSD</h3>
+  <div id="galleryGrid" class="gallery-grid"></div>
+</div>
+
+<audio id="liveAudio" controls class="hidden"></audio>
+<div id="toast" class="toast"></div>
 
 <script>
-  let baseUrl80 = "";
-  let baseUrl81 = "";
-  let baseUrl82 = "";
-  let aiEnabled = true;
-  let cocoModel = null;
-  let poseModel = null;
-  let listening = false;
+  let mode = 'local';
+  let isConnected = false;
+  let base80 = '';
+  let base81 = '';
+  let base82 = '';
+  let audioPlaying = false;
   let mediaRecorder = null;
-  let sdFiles = [];
-  let currentSdIndex = -1;
-  let playInterval = null;
+  let audioChunks = [];
 
-  function setStatus(msg) {
-    document.getElementById("statusText").innerText = "Status: " + msg;
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2800);
   }
 
   function cleanUrl(u) {
-    return (u || "").trim().replace(/\/+$/, "");
+    if (!u) return '';
+    return u.trim().replace(/\/+$/, '');
   }
 
-  function toggleTunnelBox() {
-    document.getElementById("tunnelBox").classList.toggle("show");
+  function switchMode(m) {
+    mode = m;
+    document.getElementById('panelLocal').classList.toggle('hidden', m !== 'local');
+    document.getElementById('panelTunnel').classList.toggle('hidden', m !== 'tunnel');
+    document.getElementById('btnTabLocal').className = m === 'local' ? 'tab-btn active-local' : 'tab-btn';
+    document.getElementById('btnTabTunnel').className = m === 'tunnel' ? 'tab-btn active-tunnel' : 'tab-btn';
+  }
+
+  function setOnlineUI(label) {
+    isConnected = true;
+    const badge = document.getElementById('statusBadge');
+    badge.textContent = '🟢 ' + label;
+    badge.classList.add('online');
+
+    const img = document.getElementById('videoStream');
+    const ph = document.getElementById('videoPlaceholder');
+    img.removeAttribute('crossorigin');
+    img.onload = () => {
+      ph.style.display = 'none';
+      img.style.display = 'block';
+    };
+    img.onerror = () => {
+      ph.innerHTML = '⚠️ Gagal memuat video dari Port 81.<br><small>Cek apakah link Port 81 aktif di Termux/ESP32</small>';
+      ph.style.display = 'block';
+      img.style.display = 'none';
+    };
+    img.src = base81 + '/stream?t=' + Date.now();
   }
 
   function connectLocal() {
-    const ip = document.getElementById("espIp").value.trim();
-    if (!ip) return alert("Masukkan IP ESP32 terlebih dahulu!");
-    localStorage.setItem("esp_ip", ip);
-    baseUrl80 = "http://" + ip;
-    baseUrl81 = "http://" + ip + ":81";
-    baseUrl82 = "http://" + ip + ":82";
-    startStream();
-    document.getElementById("connBadge").innerText = "Mode Lokal: " + ip;
-    document.getElementById("connBadge").className = "badge ok";
-    setStatus("Terhubung ke IP Lokal " + ip);
+    const ip = document.getElementById('localIp').value.trim();
+    if (!ip) return showToast('Masukkan IP ESP32 dulu!');
+    localStorage.setItem('cctv_local_ip', ip);
+    base80 = 'http://' + ip + ':80';
+    base81 = 'http://' + ip + ':81';
+    base82 = 'http://' + ip + ':82';
+    setOnlineUI('Terhubung (Lokal)');
+    showToast('Menghubungkan ke IP Lokal ' + ip);
   }
 
-  function applyTunnel() {
-    const u80 = cleanUrl(document.getElementById("tPort80").value);
-    const u81 = cleanUrl(document.getElementById("tPort81").value);
-    const u82 = cleanUrl(document.getElementById("tPort82").value);
-    if (!u80 || !u81) return alert("Minimal isi Link Port 80 dan Port 81!");
-    localStorage.setItem("t80", u80);
-    localStorage.setItem("t81", u81);
-    localStorage.setItem("t82", u82);
-    baseUrl80 = u80;
-    baseUrl81 = u81;
-    baseUrl82 = u82;
-    startStream();
-    document.getElementById("connBadge").innerText = "Mode Tunnel Aktif";
-    document.getElementById("connBadge").className = "badge ok";
-    setStatus("Terhubung via Cloudflare Tunnel (Beda Jaringan).");
+  function connectTunnel() {
+    const p80 = cleanUrl(document.getElementById('urlP80').value);
+    const p81 = cleanUrl(document.getElementById('urlP81').value);
+    const p82 = cleanUrl(document.getElementById('urlP82').value);
+    if (!p80 || !p81 || !p82) {
+      return showToast('Isi ketiga link Port 80, 81, dan 82!');
+    }
+    localStorage.setItem('cctv_p80', p80);
+    localStorage.setItem('cctv_p81', p81);
+    localStorage.setItem('cctv_p82', p82);
+    base80 = p80;
+    base81 = p81;
+    base82 = p82;
+    setOnlineUI('Terhubung (Tunnel)');
+    showToast('Tunnel Aktif! Memuat video...');
   }
 
   function copyShareLink() {
-    const u80 = cleanUrl(document.getElementById("tPort80").value);
-    const u81 = cleanUrl(document.getElementById("tPort81").value);
-    const u82 = cleanUrl(document.getElementById("tPort82").value);
-    if (!u80 || !u81) return alert("Isi dulu Link Tunnel Port 80 & 81 sebelum menyalin!");
-    const url = new URL(window.location.href.split("?")[0]);
-    url.searchParams.set("p80", u80);
-    url.searchParams.set("p81", u81);
-    if (u82) url.searchParams.set("p82", u82);
-    navigator.clipboard.writeText(url.toString()).then(() => {
-      alert("Link siap pakai berhasil disalin! Silakan paste & kirim ke WhatsApp / Telegram / IG.");
+    const p80 = cleanUrl(document.getElementById('urlP80').value);
+    const p81 = cleanUrl(document.getElementById('urlP81').value);
+    const p82 = cleanUrl(document.getElementById('urlP82').value);
+    if (!p80 || !p81 || !p82) {
+      return showToast('Isi dan aktifkan 3 link tunnel dulu!');
+    }
+    const shareUrl = window.location.origin + window.location.pathname +
+      '?p80=' + encodeURIComponent(p80) +
+      '&p81=' + encodeURIComponent(p81) +
+      '&p82=' + encodeURIComponent(p82);
+    navigator.clipboard.writeText(shareUrl).then(() => {
+      showToast('Link 1x Klik tersalin! Tinggal paste ke WA/Telegram');
     }).catch(() => {
-      prompt("Salin link di bawah ini:", url.toString());
+      prompt('Salin link di bawah ini untuk dibagikan:', shareUrl);
     });
   }
 
-  function startStream() {
-    const img = document.getElementById("camStream");
-    img.src = baseUrl81 + "/stream?t=" + Date.now();
+  function sendCmd(path) {
+    if (!isConnected || !base80) return showToast('Hubungkan koneksi dulu!');
+    fetch(base80 + path, { mode: 'no-cors' })
+      .then(() => showToast('Perintah terkirim: ' + path))
+      .catch(() => showToast('Gagal mengirim perintah'));
   }
 
-  async function initAI() {
-    const btn = document.getElementById("btnAi");
-    try {
-      cocoModel = await cocoSsd.load();
-      poseModel = await posenet.load({ architecture: 'MobileNetV1', outputStride: 16, inputResolution: 257, multiplier: 0.5 });
-      btn.innerText = "🤖 AI Deteksi: AKTIF";
-      detectLoop();
-    } catch (e) {
-      btn.innerText = "🤖 AI Offline";
-      console.error(e);
-    }
-  }
-
-  function toggleAI() {
-    aiEnabled = !aiEnabled;
-    document.getElementById("btnAi").innerText = aiEnabled ? "🤖 AI Deteksi: AKTIF" : "🤖 AI Deteksi: OFF";
-    if (!aiEnabled) {
-      const c = document.getElementById("aiCanvas");
-      c.getContext("2d").clearRect(0, 0, c.width, c.height);
-    }
-  }
-
-  async function detectLoop() {
-    const img = document.getElementById("camStream");
-    const canvas = document.getElementById("aiCanvas");
-    const ctx = canvas.getContext("2d");
-
-    if (aiEnabled && cocoModel && img.complete && img.naturalWidth > 0) {
-      canvas.width = img.clientWidth;
-      canvas.height = img.clientHeight;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-      const scaleX = canvas.width / img.naturalWidth;
-      const scaleY = canvas.height / img.naturalHeight;
-
-      try {
-        const preds = await cocoModel.detect(img);
-        preds.forEach(p => {
-          if (p.score > 0.5) {
-            const [x, y, w, h] = p.bbox;
-            ctx.strokeStyle = p.class === "person" ? "#22c55e" : "#38bdf8";
-            ctx.lineWidth = 2;
-            ctx.strokeRect(x * scaleX, y * scaleY, w * scaleX, h * scaleY);
-            ctx.fillStyle = p.class === "person" ? "#22c55e" : "#38bdf8";
-            ctx.font = "bold 12px sans-serif";
-            ctx.fillText(p.class.toUpperCase() + " " + Math.round(p.score * 100) + "%", x * scaleX, Math.max(12, y * scaleY - 4));
-          }
-        });
-
-        if (poseModel && preds.some(p => p.class === "person" && p.score > 0.5)) {
-          const pose = await poseModel.estimateSinglePose(img, { flipHorizontal: false });
-          pose.keypoints.forEach(kp => {
-            if (kp.score > 0.4) {
-              ctx.beginPath();
-              ctx.arc(kp.position.x * scaleX, kp.position.y * scaleY, 4, 0, 2 * Math.PI);
-              ctx.fillStyle = "#facc15";
-              ctx.fill();
-            }
-          });
-        }
-      } catch (err) {}
-    }
-    requestAnimationFrame(() => setTimeout(detectLoop, 180));
-  }
-
-  function captureToSD() {
-    if (!baseUrl80) return alert("Hubungkan koneksi dulu!");
-    fetch(baseUrl80 + "/capture")
-      .then(r => r.text())
-      .then(t => setStatus("Foto disimpan ke MicroSD ESP32!"))
-      .catch(() => setStatus("Gagal mengirim perintah foto ke ESP32."));
-  }
-
-  function triggerSiren() {
-    if (!baseUrl80) return alert("Hubungkan koneksi dulu!");
-    fetch(baseUrl80 + "/siren")
-      .then(() => setStatus("Sirine Poskamling dibunyikan!"))
-      .catch(() => setStatus("Gagal membunyikan sirine."));
-  }
-
-  function toggleListen() {
-    if (!baseUrl82) return alert("Link Port 82 (Audio Out) belum diatur!");
-    const player = document.getElementById("audioPlayer");
-    const btn = document.getElementById("btnListen");
-    listening = !listening;
-    if (listening) {
-      player.src = baseUrl82 + "/audio_out?t=" + Date.now();
-      player.play().catch(() => {});
-      btn.innerText = "🔊 Dengar Suara: ON";
-      btn.className = "btn-green";
+  function toggleAudio() {
+    if (!isConnected || !base82) return showToast('Hubungkan koneksi dulu!');
+    const aud = document.getElementById('liveAudio');
+    const btn = document.getElementById('btnAudio');
+    if (!audioPlaying) {
+      aud.src = base82 + '/audio_out?t=' + Date.now();
+      aud.play().then(() => {
+        audioPlaying = true;
+        btn.textContent = '🔇 Matikan Suara Mic';
+        btn.classList.replace('btn-secondary', 'btn-success');
+      }).catch(() => showToast('Klik sekali lagi untuk memutar audio'));
     } else {
-      player.pause();
-      player.src = "";
-      btn.innerText = "🔊 Dengar Suara: OFF";
-      btn.className = "btn-gray";
+      aud.pause();
+      aud.src = '';
+      audioPlaying = false;
+      btn.textContent = '🔊 Dengar Suara Mic';
+      btn.classList.replace('btn-success', 'btn-secondary');
     }
   }
 
-  async function startTalk(e) {
-    if (e) e.preventDefault();
-    if (!baseUrl80) return alert("Hubungkan koneksi dulu!");
-    const btn = document.getElementById("btnTalk");
-    btn.style.background = "#dc2626";
-    btn.innerText = "🎙️ Sedang Bicara...";
+  async function startTalk() {
+    if (!isConnected || !base80) return showToast('Hubungkan koneksi dulu!');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
-      const source = audioCtx.createMediaStreamSource(stream);
-      const processor = audioCtx.createScriptProcessor(2048, 1, 1);
-      source.connect(processor);
-      processor.connect(audioCtx.destination);
-      processor.onaudioprocess = (ev) => {
-        const input = ev.inputBuffer.getChannelData(0);
-        const pcm = new Int16Array(input.length);
-        for (let i = 0; i < input.length; i++) {
-          pcm[i] = Math.max(-1, Math.min(1, input[i])) * 32767;
-        }
-        fetch(baseUrl80 + "/talk", { method: "POST", body: pcm.buffer }).catch(() => {});
-      };
-      window._talkClean = () => {
-        processor.disconnect();
-        source.disconnect();
+      mediaRecorder = new MediaRecorder(stream);
+      audioChunks = [];
+      mediaRecorder.ondataavailable = e => { if (e.data.size > 0) audioChunks.push(e.data); };
+      mediaRecorder.onstop = async () => {
+        const blob = new Blob(audioChunks, { type: 'audio/webm' });
+        await fetch(base80 + '/talk', { method: 'POST', mode: 'no-cors', body: blob });
+        fetch(base80 + '/talk_end', { mode: 'no-cors' });
         stream.getTracks().forEach(t => t.stop());
-        audioCtx.close();
-        fetch(baseUrl80 + "/talk_end").catch(() => {});
+        showToast('Suara walkie-talkie terkirim!');
       };
-    } catch (err) {
-      setStatus("Izin mikrofon ditolak browser.");
+      mediaRecorder.start();
+      document.getElementById('btnTalk').textContent = '🔴 Sedang Bicara...';
+    } catch (e) {
+      showToast('Izin mikrofon ditolak browser');
     }
   }
 
-  function stopTalk(e) {
-    if (e) e.preventDefault();
-    const btn = document.getElementById("btnTalk");
-    btn.style.background = "#d97706";
-    btn.innerText = "🎙️ Tahan Bicara";
-    if (window._talkClean) {
-      window._talkClean();
-      window._talkClean = null;
+  function stopTalk() {
+    if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+      mediaRecorder.stop();
+      document.getElementById('btnTalk').textContent = '🎙️ Tahan Bicara';
     }
   }
 
-  function toggleGallery() {
-    const panel = document.getElementById("galleryPanel");
-    panel.classList.toggle("show");
-    if (panel.classList.contains("show")) {
-      loadSdFiles();
-      panel.scrollIntoView({ behavior: "smooth" });
+  async function loadGallery() {
+    if (!isConnected || !base80) return showToast('Hubungkan koneksi dulu!');
+    const card = document.getElementById('galleryCard');
+    const grid = document.getElementById('galleryGrid');
+    card.classList.remove('hidden');
+    card.scrollIntoView({ behavior: 'smooth' });
+    grid.innerHTML = '<div style="color:#94a3b8;font-size:0.85rem;">Memuat daftar file SD...</div>';
+    try {
+      const res = await fetch(base80 + '/list_files');
+      const files = await res.json();
+      if (!files || files.length === 0) {
+        grid.innerHTML = '<div style="color:#94a3b8;font-size:0.85rem;">Belum ada foto tersimpan di MicroSD.</div>';
+        return;
+      }
+      grid.innerHTML = files.map(f => {
+        const name = typeof f === 'string' ? f : (f.name || '');
+        const cleanName = name.startsWith('/') ? name : '/' + name;
+        return `
+          <div class="gallery-item">
+            <a href="${base80}/view?file=${encodeURIComponent(cleanName)}" target="_blank">
+              <img src="${base80}/view?file=${encodeURIComponent(cleanName)}" loading="lazy" />
+            </a>
+            <div class="meta">${cleanName}</div>
+            <button onclick="deleteFile('${cleanName}')">🗑️ Hapus</button>
+          </div>
+        `;
+      }).join('');
+    } catch (e) {
+      grid.innerHTML = '<div style="color:#f87171;font-size:0.85rem;">Gagal membaca daftar SD (Pastikan Port 80 aktif).</div>';
     }
   }
 
-  function loadSdFiles() {
-    if (!baseUrl80) return alert("Hubungkan koneksi dulu!");
-    document.getElementById("sdInfoText").innerText = "Memuat daftar file MicroSD...";
-    fetch(baseUrl80 + "/list_files")
-      .then(r => r.json())
-      .then(data => {
-        sdFiles = data || [];
-        renderSdList();
-        if (sdFiles.length > 0) {
-          selectSdFile(0);
-          document.getElementById("sdInfoText").innerText = "Ditemukan " + sdFiles.length + " foto di MicroSD.";
-        } else {
-          document.getElementById("sdInfoText").innerText = "Galeri MicroSD masih kosong.";
-        }
-      })
-      .catch(() => {
-        document.getElementById("sdInfoText").innerText = "Gagal mengambil daftar file dari ESP32.";
+  function deleteFile(file) {
+    fetch(base80 + '/delete?file=' + encodeURIComponent(file), { mode: 'no-cors' })
+      .then(() => {
+        showToast('File dihapus: ' + file);
+        setTimeout(loadGallery, 600);
       });
   }
 
-  function renderSdList() {
-    const box = document.getElementById("sdFileList");
-    box.innerHTML = "";
-    sdFiles.forEach((f, idx) => {
-      const div = document.createElement("div");
-      div.className = "file-item" + (idx === currentSdIndex ? " active" : "");
-      div.innerHTML = `<span>📷 ${f.name}</span><span>${Math.round((f.size || 0)/1024)} KB</span>`;
-      div.onclick = () => { stopPlaySd(); selectSdFile(idx); };
-      box.appendChild(div);
-    });
-  }
-
-  function selectSdFile(idx) {
-    if (idx < 0 || idx >= sdFiles.length) return;
-    currentSdIndex = idx;
-    const fname = sdFiles[idx].name;
-    document.getElementById("sdPreviewImg").src = baseUrl80 + "/view?file=" + encodeURIComponent(fname);
-    document.getElementById("sdInfoText").innerText = `Menampilkan (${idx + 1}/${sdFiles.length}): ${fname}`;
-    renderSdList();
-  }
-
-  function playAllSd() {
-    if (sdFiles.length === 0) return;
-    stopPlaySd();
-    let idx = sdFiles.length - 1;
-    selectSdFile(idx);
-    playInterval = setInterval(() => {
-      idx--;
-      if (idx < 0) idx = sdFiles.length - 1;
-      selectSdFile(idx);
-    }, 400);
-  }
-
-  function stopPlaySd() {
-    if (playInterval) {
-      clearInterval(playInterval);
-      playInterval = null;
-    }
-  }
-
-  function downloadCurrentSd() {
-    if (currentSdIndex < 0 || !sdFiles[currentSdIndex]) return;
-    const fname = sdFiles[currentSdIndex].name;
-    const a = document.createElement("a");
-    a.href = baseUrl80 + "/view?file=" + encodeURIComponent(fname);
-    a.download = fname;
-    a.target = "_blank";
-    a.click();
-  }
-
-  function deleteCurrentSd() {
-    if (currentSdIndex < 0 || !sdFiles[currentSdIndex]) return;
-    const fname = sdFiles[currentSdIndex].name;
-    if (!confirm("Hapus foto " + fname + " dari MicroSD ESP32?")) return;
-    fetch(baseUrl80 + "/delete?file=" + encodeURIComponent(fname))
-      .then(() => loadSdFiles())
-      .catch(() => alert("Gagal menghapus file."));
-  }
-
-  function toggleFullscreen() {
-    const el = document.getElementById("mainViewport");
-    if (!document.fullscreenElement) el.requestFullscreen().catch(() => {});
-    else document.exitFullscreen().catch(() => {});
-  }
-
-  window.onload = () => {
-    initAI();
+  window.addEventListener('DOMContentLoaded', () => {
     const params = new URLSearchParams(window.location.search);
-    const p80 = params.get("p80");
-    const p81 = params.get("p81");
-    const p82 = params.get("p82");
-    if (p80 && p81) {
-      document.getElementById("tPort80").value = p80;
-      document.getElementById("tPort81").value = p81;
-      if (p82) document.getElementById("tPort82").value = p82;
-      applyTunnel();
+    const qp80 = params.get('p80');
+    const qp81 = params.get('p81');
+    const qp82 = params.get('p82');
+
+    if (qp80 && qp81 && qp82) {
+      switchMode('tunnel');
+      document.getElementById('urlP80').value = qp80;
+      document.getElementById('urlP81').value = qp81;
+      document.getElementById('urlP82').value = qp82;
+      connectTunnel();
       return;
     }
-    const savedIp = localStorage.getItem("esp_ip");
-    if (savedIp) document.getElementById("espIp").value = savedIp;
-    const s80 = localStorage.getItem("t80");
-    const s81 = localStorage.getItem("t81");
-    const s82 = localStorage.getItem("t82");
-    if (s80) document.getElementById("tPort80").value = s80;
-    if (s81) document.getElementById("tPort81").value = s81;
-    if (s82) document.getElementById("tPort82").value = s82;
-  };
+
+    const savedIp = localStorage.getItem('cctv_local_ip');
+    if (savedIp) document.getElementById('localIp').value = savedIp;
+
+    const sp80 = localStorage.getItem('cctv_p80');
+    const sp81 = localStorage.getItem('cctv_p81');
+    const sp82 = localStorage.getItem('cctv_p82');
+    if (sp80) document.getElementById('urlP80').value = sp80;
+    if (sp81) document.getElementById('urlP81').value = sp81;
+    if (sp82) document.getElementById('urlP82').value = sp82;
+  });
 </script>
 </body>
 </html>
