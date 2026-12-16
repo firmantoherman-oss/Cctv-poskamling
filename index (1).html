@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AI CCTV Poskamling ESP32-S3</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@3.21.0/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.2/dist/coco-ssd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/posenet@2.2.2/dist/posenet.min.js"></script>
+    <style>
+        :root {
+            --bg-dark: #0f172a;
+            --card-bg: #1e293b;
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --accent-blue: #3b82f6;
+            --accent-green: #10b981;
+            --accent-red: #ef4444;
+            --accent-amber: #f59e0b;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        body { background-color: var(--bg-dark); color: var(--text-main); padding: 12px; max-width: 800px; margin: 0 auto; }
+        header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; border-bottom: 1px solid #334155; margin-bottom: 12px; }
+        h1 { font-size: 1.15rem; display: flex; align-items: center; gap: 8px; }
+        .badge { font-size: 0.75rem; padding: 3px 8px; border-radius: 12px; background: #334155; color: var(--text-muted); font-weight: 600; }
+        .badge.online { background: rgba(16, 185, 129, 0.2); color: #34d399; }
+        .card { background: var(--card-bg); border-radius: 12px; padding: 12px; margin-bottom: 12px; border: 1px solid #334155; }
+        .mode-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+        button { border: none; border-radius: 8px; padding: 10px 12px; font-weight: 600; font-size: 0.85rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; transition: opacity 0.2s, transform 0.1s; color: white; }
+        button:active { transform: scale(0.98); }
+        .btn-blue { background: var(--accent-blue); }
+        .btn-green { background: var(--accent-green); }
+        .btn-red { background: var(--accent-red); }
+        .btn-amber { background: var(--accent-amber); color: #0f172a; }
+        .btn-slate { background: #334155; }
+        .input-group { margin-bottom: 8px; }
+        .input-group label { display: block; font-size: 0.75rem; color: var(--text-muted); margin-bottom: 4px; }
+        input[type="text"] { width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: white; font-size: 0.85rem; }
+        .hidden { display: none !important; }
+        .video-wrapper { position: relative; width: 100%; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 4/3; display: flex; align-items: center; justify-content: center; }
+        #videoStream { width: 100%; height: 100%; object-fit: contain; display: block; }
+        #aiCanvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+        #videoPlaceholder { position: absolute; text-align: center; color: var(--text-muted); font-size: 0.9rem; padding: 16px; }
+        .controls-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+        .ai-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-top: 10px; padding-top: 10px; border-top: 1px solid #334155; font-size: 0.8rem; }
+        .gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin-top: 10px; }
+        .gallery-item { background: #0f172a; border-radius: 8px; overflow: hidden; border: 1px solid #334155; position: relative; }
+        .gallery-item img { width: 100%; height: 95px; object-fit: cover; display: block; }
+        .gallery-meta { padding: 6px; font-size: 0.7rem; color: var(--text-muted); display: flex; justify-content: space-between; align-items: center; }
+        .del-btn { background: var(--accent-red); color: white; padding: 3px 6px; border-radius: 4px; font-size: 0.7rem; }
+        .status-text { font-size: 0.78rem; color: var(--text-muted); margin-top: 6px; text-align: center; }
+        #talkBtn.active { background: #dc2626; box-shadow: 0 0 12px rgba(239, 68, 68, 0.7); }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>🛡️ AI CCTV Poskamling</h1>
+        <span id="connBadge" class="badge">Menunggu Koneksi</span>
+    </header>
+
+    <div class="card">
+        <div class="mode-buttons">
+            <button class="btn-blue" onclick="showLocalPanel()">🔌 Mode Lokal (1 WiFi)</button>
+            <button class="btn-green" onclick="showTunnelPanel()">🌐 Mode Tunnel (Beda Jaringan)</button>
+        </div>
+
+        <div id="localPanel" class="hidden">
+            <div class="input-group">
+                <label>IP Lokal ESP32-S3</label>
+                <input type="text" id="localIpInput" value="10.89.200.115" placeholder="10.89.200.115">
+            </div>
+            <button class="btn-blue" style="width:100%" onclick="connectLocal()">Hubungkan IP Lokal</button>
+        </div>
+
+        <div id="tunnelPanel">
+            <div class="input-group">
+                <label>Link Tunnel Port 80 (Kontrol & Galeri SD)</label>
+                <input type="text" id="t80Input" placeholder="https://xxxx.trycloudflare.com">
+            </div>
+            <div class="input-group">
+                <label>Link Tunnel Port 81 (Video Stream)</label>
+                <input type="text" id="t81Input" placeholder="https://yyyy.trycloudflare.com">
+            </div>
+            <div class="input-group">
+                <label>Link Tunnel Port 82 (Audio Mic ESP32)</label>
+                <input type="text" id="t82Input" placeholder="https://zzzz.trycloudflare.com">
+            </div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:8px;">
+                <button class="btn-green" onclick="applyTunnel()">✅ Aktifkan & Simpan Link Tunnel</button>
+                <button class="btn-blue" onclick="copyShareLink()">📋 Salin Link Bagikan ke Teman</button>
+            </div>
+        </div>
+        <div id="statusMsg" class="status-text">Tempel 3 link tunnel lalu tekan Aktifkan, atau buka link kiriman teman.</div>
+    </div>
+
+    <div class="card">
+        <div class="video-wrapper">
+            <div id="videoPlaceholder">📷 Menunggu Video Stream...<br><small>Pastikan ESP32 & Tunnel aktif</small></div>
+            <img id="videoStream" alt="Live CCTV" style="display:none;">
+            <canvas id="aiCanvas"></canvas>
+        </div>
+
+        <div class="controls-grid">
+            <button id="audioToggleBtn" class="btn-slate" onclick="toggleAudio()">🔇 Suara Lokasi: MATI</button>
+            <button id="talkBtn" class="btn-amber" onmousedown="startTalk()" onmouseup="stopTalk()" ontouchstart="startTalk(event)" ontouchend="stopTalk(event)">🎙️ Tahan Bicara (Walkie-Talkie)</button>
+            <button class="btn-red" onclick="triggerSiren()">🚨 Bunyikan Sirine</button>
+            <button class="btn-blue" onclick="capturePhoto()">📸 Foto ke MicroSD</button>
+        </div>
+
+        <div class="ai-bar">
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input type="checkbox" id="aiToggle" onchange="toggleAI()"> 🤖 Deteksi AI (Orang & Skeleton)
+            </label>
+            <span id="aiStatus" style="color:#94a3b8;">AI: Nonaktif</span>
+        </div>
+    </div>
+
+    <div class="card" id="gallerySection">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+            <h2 style="font-size:0.95rem;">🗂️ Galeri Playback MicroSD</h2>
+            <button class="btn-slate" onclick="loadGallery(true)">🔄 Muat Galeri SD</button>
+        </div>
+        <div id="galleryGrid" class="gallery-grid"></div>
+    </div>
+
+    <audio id="remoteAudio" autoplay playsinline></audio>
+
+    <script>
+        let base80 = "";
+        let base81 = "";
+        let base82 = "";
+        let audioActive = false;
+        let aiEnabled = false;
+        let cocoModel = null;
+        let poseModel = null;
+        let aiLoopRunning = false;
+        let mediaStream = null;
+        let audioCtx = null;
+        let scriptNode = null;
+        let talkBuffer = [];
+        let talkInterval = null;
+
+        function cleanUrl(u) {
+            if (!u) return "";
+            u = u.trim().replace(/\/+$/, "");
+            if (u && !u.startsWith("http://") && !u.startsWith("https://")) {
+                u = "https://" + u;
+            }
+            return u;
+        }
+
+        function showLocalPanel() {
+            document.getElementById("localPanel").classList.remove("hidden");
+            document.getElementById("tunnelPanel").classList.add("hidden");
+        }
+
+        function showTunnelPanel() {
+            document.getElementById("tunnelPanel").classList.remove("hidden");
+            document.getElementById("localPanel").classList.add("hidden");
+        }
+
+        function setStatus(msg, online = false) {
+            document.getElementById("statusMsg").textContent = msg;
+            const badge = document.getElementById("connBadge");
+            if (online) {
+                badge.textContent = "Terhubung";
+                badge.classList.add("online");
+            } else {
+                badge.textContent = "Menunggu Koneksi";
+                badge.classList.remove("online");
+            }
+        }
+
+        function startVideo() {
+            if (!base81) return;
+            const img = document.getElementById("videoStream");
+            const ph = document.getElementById("videoPlaceholder");
+            img.removeAttribute("crossorigin");
+            img.onload = () => {
+                ph.style.display = "none";
+                img.style.display = "block";
+                setStatus("Video Live Aktif!", true);
+            };
+            img.onerror = () => {
+                ph.style.display = "block";
+                ph.innerHTML = "⚠️ Gagal memuat stream.<br><small>Cek koneksi tunnel Port 81 & coba muat ulang</small>";
+                setStatus("Gagal memuat stream Port 81", false);
+            };
+            img.src = base81 + "/stream?t=" + Date.now();
+        }
+
+        function connectLocal() {
+            const ip = document.getElementById("localIpInput").value.trim();
+            if (!ip) return alert("Masukkan IP ESP32!");
+            base80 = "http://" + ip + ":80";
+            base81 = "http://" + ip + ":81";
+            base82 = "http://" + ip + ":82";
+            startVideo();
+            setStatus("Menghubungkan ke IP Lokal " + ip + "...", true);
+        }
+
+        function applyTunnel() {
+            const u80 = cleanUrl(document.getElementById("t80Input").value);
+            const u81 = cleanUrl(document.getElementById("t81Input").value);
+            const u82 = cleanUrl(document.getElementById("t82Input").value);
+            if (!u81) {
+                alert("Minimal isi Link Tunnel Port 81 (Video Stream)!");
+                return;
+            }
+            base80 = u80;
+            base81 = u81;
+            base82 = u82;
+            localStorage.setItem("cctv_t80", base80);
+            localStorage.setItem("cctv_t81", base81);
+            localStorage.setItem("cctv_t82", base82);
+            startVideo();
+            setStatus("Mode Tunnel Aktif! Klik 'Salin Link Bagikan ke Teman' untuk mengirim ke WA/Telegram.", true);
+        }
+
+        function copyShareLink() {
+            const u80 = cleanUrl(document.getElementById("t80Input").value) || base80;
+            const u81 = cleanUrl(document.getElementById("t81Input").value) || base81;
+            const u82 = cleanUrl(document.getElementById("t82Input").value) || base82;
+            if (!u81) {
+                alert("Isi dulu link tunnel-nya sebelum menyalin link bagikan!");
+                return;
+            }
+            const url = new URL(window.location.origin + window.location.pathname);
+            if (u80) url.searchParams.set("p80", u80);
+            if (u81) url.searchParams.set("p81", u81);
+            if (u82) url.searchParams.set("p82", u82);
+            const shareUrl = url.toString();
+
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(shareUrl).then(() => {
+                    alert("✅ Link 1x Klik berhasil disalin! Silakan Paste ke WhatsApp, Telegram, atau IG temanmu.");
+                }).catch(() => {
+                    prompt("Salin link di bawah ini:", shareUrl);
+                });
+            } else {
+                prompt("Salin link di bawah ini:", shareUrl);
+            }
+        }
+
+        function toggleAudio() {
+            const audio = document.getElementById("remoteAudio");
+            const btn = document.getElementById("audioToggleBtn");
+            if (!base82) return alert("Link Port 82 (Audio) belum diisi!");
+            if (!audioActive) {
+                audio.src = base82 + "/audio_out?t=" + Date.now();
+                audio.play().catch(e => console.log("Audio play error:", e));
+                audioActive = true;
+                btn.textContent = "🔊 Suara Lokasi: NYALA";
+                btn.classList.remove("btn-slate");
+                btn.classList.add("btn-green");
+            } else {
+                audio.pause();
+                audio.src = "";
+                audioActive = false;
+                btn.textContent = "🔇 Suara Lokasi: MATI";
+                btn.classList.remove("btn-green");
+                btn.classList.add("btn-slate");
+            }
+        }
+
+        async function triggerSiren() {
+            if (!base80) return alert("Link Port 80 belum diisi!");
+            try {
+                await fetch(base80 + "/siren", { mode: "no-cors" });
+                setStatus("🚨 Perintah sirine dikirim ke Poskamling!", true);
+            } catch (e) {
+                alert("Gagal mengirim perintah sirine.");
+            }
+        }
+
+        async function capturePhoto() {
+            if (!base80) return alert("Link Port 80 belum diisi!");
+            try {
+                await fetch(base80 + "/capture", { mode: "no-cors" });
+                setStatus("📸 Foto berhasil disimpan ke MicroSD ESP32!", true);
+                setTimeout(() => loadGallery(false), 1200);
+            } catch (e) {
+                alert("Gagal mengambil foto.");
+            }
+        }
+
+        async function loadGallery(scrollToIt = false) {
+            if (!base80) return alert("Link Port 80 (Kontrol & Galeri) belum diisi!");
+            const grid = document.getElementById("galleryGrid");
+            grid.innerHTML = "<p style='color:#94a3b8; font-size:0.8rem;'>Memuat daftar foto dari MicroSD...</p>";
+            if (scrollToIt) {
+                document.getElementById("gallerySection").scrollIntoView({ behavior: "smooth" });
+            }
+            try {
+                const res = await fetch(base80 + "/list_files");
+                const files = await res.json();
+                grid.innerHTML = "";
+                if (!files || files.length === 0) {
+                    grid.innerHTML = "<p style='color:#94a3b8; font-size:0.8rem;'>Belum ada foto tersimpan di MicroSD.</p>";
+                    return;
+                }
+                files.reverse().forEach(f => {
+                    const name = typeof f === "string" ? f : (f.name || f.filename);
+                    const item = document.createElement("div");
+                    item.className = "gallery-item";
+                    item.innerHTML = `
+                        <a href="${base80}/view?file=${encodeURIComponent(name)}" target="_blank">
+                            <img src="${base80}/view?file=${encodeURIComponent(name)}" loading="lazy" alt="${name}">
+                        </a>
+                        <div class="gallery-meta">
+                            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:85px;">${name}</span>
+                            <button class="del-btn" onclick="deleteFile('${name}')">Hapus</button>
+                        </div>
+                    `;
+                    grid.appendChild(item);
+                });
+            } catch (e) {
+                grid.innerHTML = "<p style='color:#ef4444; font-size:0.8rem;'>Gagal memuat galeri. Pastikan Port 80 aktif.</p>";
+            }
+        }
+
+        async function deleteFile(name) {
+            if (!confirm("Hapus foto " + name + " dari MicroSD?")) return;
+            try {
+                await fetch(base80 + "/delete?file=" + encodeURIComponent(name), { mode: "no-cors" });
+                setTimeout(() => loadGallery(false), 600);
+            } catch (e) {
+                alert("Gagal menghapus file.");
+            }
+        }
+
+        async function startTalk(e) {
+            if (e) e.preventDefault();
+            if (!base80) return alert("Link Port 80 belum diisi!");
+            const btn = document.getElementById("talkBtn");
+            btn.classList.add("active");
+            btn.textContent = "🔴 Sedang Bicara...";
+            try {
+                mediaStream = await navigator.mediaDevices.getUserMedia({ audio: { sampleRate: 8000, channelCount: 1, echoCancellation: true } });
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 8000 });
+                const source = audioCtx.createMediaStreamSource(mediaStream);
+                scriptNode = audioCtx.createScriptProcessor(2048, 1, 1);
+                talkBuffer = [];
+                scriptNode.onaudioprocess = (ev) => {
+                    const input = ev.inputBuffer.getChannelData(0);
+                    for (let i = 0; i < input.length; i++) {
+                        const s = Math.max(-1, Math.min(1, input[i]));
+                        talkBuffer.push(Math.floor((s + 1) * 127.5));
+                    }
+                };
+                source.connect(scriptNode);
+                scriptNode.connect(audioCtx.destination);
+
+                talkInterval = setInterval(async () => {
+                    if (talkBuffer.length === 0) return;
+                    const chunk = new Uint8Array(talkBuffer.splice(0, talkBuffer.length));
+                    fetch(base80 + "/talk", {
+                        method: "POST",
+                        mode: "no-cors",
+                        body: chunk
+                    }).catch(() => {});
+                }, 250);
+            } catch (err) {
+                alert("Izin mikrofon ditolak atau tidak tersedia. Jika dibuka dari dalam WA/IG, pilih 'Buka di Chrome'.");
+                stopTalk();
+            }
+        }
+
+        function stopTalk(e) {
+            if (e) e.preventDefault();
+            const btn = document.getElementById("talkBtn");
+            btn.classList.remove("active");
+            btn.textContent = "🎙️ Tahan Bicara (Walkie-Talkie)";
+            if (talkInterval) { clearInterval(talkInterval); talkInterval = null; }
+            if (scriptNode) { scriptNode.disconnect(); scriptNode = null; }
+            if (audioCtx) { audioCtx.close(); audioCtx = null; }
+            if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
+            if (base80) fetch(base80 + "/talk_end", { mode: "no-cors" }).catch(() => {});
+        }
+
+        async function toggleAI() {
+            aiEnabled = document.getElementById("aiToggle").checked;
+            const status = document.getElementById("aiStatus");
+            const canvas = document.getElementById("aiCanvas");
+            const ctx = canvas.getContext("2d");
+
+            if (!aiEnabled) {
+                status.textContent = "AI: Nonaktif";
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                return;
+            }
+            status.textContent = "AI: Memuat Model...";
+            if (!cocoModel) cocoModel = await cocoSsd.load();
+            if (!poseModel) poseModel = await posenet.load({ architecture: "MobileNetV1", outputStride: 16, inputResolution: { width: 257, height: 200 }, multiplier: 0.5 });
+            status.textContent = "AI: Aktif (Mendeteksi)";
+            if (!aiLoopRunning) runAILoop();
+        }
+
+        async function runAILoop() {
+            aiLoopRunning = true;
+            const img = document.getElementById("videoStream");
+            const canvas = document.getElementById("aiCanvas");
+            const ctx = canvas.getContext("2d");
+
+            while (aiEnabled) {
+                if (img.complete && img.naturalWidth > 0) {
+                    canvas.width = img.clientWidth;
+                    canvas.height = img.clientHeight;
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    try {
+                        const preds = await cocoModel.detect(img);
+                        const scaleX = canvas.width / img.naturalWidth;
+                        const scaleY = canvas.height / img.naturalHeight;
+                        preds.forEach(p => {
+                            if (p.score > 0.5) {
+                                const [x, y, w, h] = p.bbox;
+                                ctx.strokeStyle = p.class === "person" ? "#ef4444" : "#10b981";
+                                ctx.lineWidth = 2;
+                                ctx.strokeRect(x * scaleX, y * scaleY, w * scaleX, h * scaleY);
+                                ctx.fillStyle = ctx.strokeStyle;
+                                ctx.font = "12px sans-serif";
+                                ctx.fillText(`${p.class} ${Math.round(p.score * 100)}%`, x * scaleX, Math.max(12, y * scaleY - 4));
+                            }
+                        });
+                    } catch (e) {}
+                }
+                await new Promise(r => setTimeout(r, 350));
+            }
+            aiLoopRunning = false;
+        }
+
+        window.addEventListener("DOMContentLoaded", () => {
+            const params = new URLSearchParams(window.location.search);
+            const p80 = params.get("p80") || localStorage.getItem("cctv_t80") || "";
+            const p81 = params.get("p81") || localStorage.getItem("cctv_t81") || "";
+            const p82 = params.get("p82") || localStorage.getItem("cctv_t82") || "";
+
+            if (p80) document.getElementById("t80Input").value = p80;
+            if (p81) document.getElementById("t81Input").value = p81;
+            if (p82) document.getElementById("t82Input").value = p82;
+
+            if (p81) {
+                base80 = cleanUrl(p80);
+                base81 = cleanUrl(p81);
+                base82 = cleanUrl(p82);
+                startVideo();
+                if (params.get("p81")) {
+                    document.getElementById("tunnelPanel").classList.add("hidden");
+                    setStatus("Terhubung otomatis via Link Bagikan!", true);
+                }
+            }
+        });
+    </script>
+</body>
+</html>
