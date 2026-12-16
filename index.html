@@ -130,6 +130,7 @@
     mqttClient = mqtt.connect("wss://broker.emqx.io:8084/mqtt", {
       clientId: clientId,
       clean: true,
+      protocolVersion: 4,
       connectTimeout: 8000,
       reconnectPeriod: 2000
     });
