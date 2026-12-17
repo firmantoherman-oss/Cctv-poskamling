@@ -181,28 +181,11 @@
 
     let frameCount = 0;
     let lastFpsTime = Date.now();
-    let prevObjectUrl = null;
     let sirenOn = false;
     let micOn = false;
     let aiOn = false;
     let cocoModel = null;
     let audioCtx = null;
-
-    // Helper konversi universal data Ably v3 (Uint8Array / ArrayBuffer / Base64)
-    function toUint8Array(data) {
-      if (!data) return null;
-      if (data instanceof Uint8Array) return data;
-      if (data instanceof ArrayBuffer) return new Uint8Array(data);
-      if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-      if (typeof data === "string") {
-        const bin = atob(data);
-        const arr = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-        return arr;
-      }
-      if (data.data && Array.isArray(data.data)) return new Uint8Array(data.data);
-      return null;
-    }
 
     const ably = AblyPubSub.createClient({
       key: ABLY_KEY,
@@ -230,18 +213,21 @@
       statusBadge.classList.add("error");
     });
 
+    // Terima Base64 String langsung dari ESP32-S3 -> Data URI (100% langsung tampil!)
     videoCh.subscribe((msg) => {
-      const bytes = toUint8Array(msg.data);
-      if (!bytes || bytes.length < 100) return;
+      if (!msg.data) return;
+      let b64 = "";
+      if (typeof msg.data === "string") {
+        b64 = msg.data;
+      } else if (msg.data instanceof Uint8Array || msg.data instanceof ArrayBuffer) {
+        b64 = new TextDecoder().decode(msg.data);
+      }
+      if (b64.length < 100) return;
 
-      const blob = new Blob([bytes], { type: "image/jpeg" });
-      const url = URL.createObjectURL(blob);
       camImg.onload = () => {
-        if (prevObjectUrl) URL.revokeObjectURL(prevObjectUrl);
-        prevObjectUrl = url;
         if (aiOn && cocoModel) runAIDetection();
       };
-      camImg.src = url;
+      camImg.src = "data:image/jpeg;base64," + b64;
 
       frameCount++;
       const now = Date.now();
@@ -252,13 +238,18 @@
       }
     });
 
+    // Terima Audio Base64 dari Mic ESP32-S3
     audioCh.subscribe((msg) => {
-      if (!micOn) return;
-      const rawBytes = toUint8Array(msg.data);
-      if (!rawBytes || rawBytes.length < 2) return;
+      if (!micOn || !msg.data) return;
+      let b64 = typeof msg.data === "string" ? msg.data : new TextDecoder().decode(msg.data);
+      if (b64.length < 4) return;
+
+      const bin = atob(b64);
+      const rawBytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) rawBytes[i] = bin.charCodeAt(i);
 
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
-      const pcm16 = new Int16Array(rawBytes.buffer, rawBytes.byteOffset, Math.floor(rawBytes.byteLength / 2));
+      const pcm16 = new Int16Array(rawBytes.buffer);
       const float32 = new Float32Array(pcm16.length);
       for (let i = 0; i < pcm16.length; i++) float32[i] = pcm16[i] / 32768.0;
 
