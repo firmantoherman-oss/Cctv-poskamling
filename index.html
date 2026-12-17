@@ -2,409 +2,344 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AI CCTV Poskamling — Real-Time & Cloud</title>
-  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/posenet@2.2.2"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>AI CCTV Poskamling — Port 443 Live</title>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
   <style>
-    :root { --bg: #0b0f19; --card: #131a2a; --accent: #00e5ff; --green: #00c853; --red: #ff1744; --orange: #ff9100; --text: #f1f5f9; }
-    * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
-    body { margin: 0; background: var(--bg); color: var(--text); padding: 12px; }
-    .container { max-width: 900px; margin: 0 auto; }
-    .header { display: flex; justify-content: space-between; align-items: center; background: var(--card); padding: 12px 16px; border-radius: 12px; border: 1px solid #1e293b; margin-bottom: 12px; flex-wrap: wrap; gap: 8px; }
-    .title { font-size: 1.1rem; font-weight: 800; color: var(--accent); display: flex; align-items: center; gap: 8px; }
-    .badge { padding: 6px 12px; border-radius: 20px; font-size: 0.8rem; font-weight: 700; background: #1e293b; color: #cbd5e1; }
-    .badge.online { background: rgba(0, 200, 83, 0.2); color: #00e676; border: 1px solid #00c853; }
-    .mode-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
-    .mode-btn { padding: 10px; border-radius: 10px; border: 1px solid #334155; background: var(--card); color: #94a3b8; font-weight: 700; cursor: pointer; transition: 0.2s; }
-    .mode-btn.active { background: linear-gradient(135deg, #0284c7, #0369a1); color: #fff; border-color: #38bdf8; }
-    .local-box { display: none; background: var(--card); padding: 10px; border-radius: 10px; margin-bottom: 12px; border: 1px solid #334155; gap: 8px; }
-    .local-box.show { display: flex; }
-    .local-box input { flex: 1; padding: 8px 12px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; }
-    .video-wrap { position: relative; background: #000; border-radius: 14px; overflow: hidden; border: 2px solid #1e293b; aspect-ratio: 4/3; display: flex; align-items: center; justify-content: center; margin-bottom: 12px; }
+    * { box-sizing: border-box; font-family: 'Segoe UI', Roboto, sans-serif; }
+    body { margin: 0; background: #0a0e17; color: #e2e8f0; padding: 12px; }
+    .container { max-width: 780px; margin: 0 auto; }
+    .header { display: flex; justify-content: space-between; align-items: center; background: #111827; padding: 12px 16px; border-radius: 12px; border: 1px solid #1f2937; margin-bottom: 12px; flex-wrap: wrap; gap: 8px; }
+    .title { font-size: 16px; font-weight: 700; color: #38bdf8; display: flex; align-items: center; gap: 8px; }
+    .badge { padding: 5px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; background: #1e293b; color: #fbbf24; border: 1px solid #334155; }
+    .badge.online { background: #064e3b; color: #34d399; border-color: #059669; }
+    .video-box { position: relative; width: 100%; background: #000; border-radius: 12px; overflow: hidden; border: 2px solid #1e293b; aspect-ratio: 4/3; display: flex; align-items: center; justify-content: center; }
     #camImg { width: 100%; height: 100%; object-fit: contain; display: block; }
     #aiCanvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
-    .hud { position: absolute; top: 10px; left: 10px; background: rgba(0, 0, 0, 0.65); padding: 5px 10px; border-radius: 8px; font-size: 0.78rem; color: #38bdf8; font-weight: 600; backdrop-filter: blur(4px); }
-    .controls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
-    .btn { padding: 12px 8px; border: none; border-radius: 10px; font-weight: 700; font-size: 0.85rem; cursor: pointer; color: #fff; display: flex; align-items: center; justify-content: center; gap: 6px; transition: 0.15s; }
-    .btn:active { transform: scale(0.97); }
-    .btn-red { background: #dc2626; }
-    .btn-red.on { background: #ff1744; box-shadow: 0 0 15px rgba(255, 23, 68, 0.6); }
-    .btn-blue { background: #0284c7; }
-    .btn-orange { background: #d97706; }
-    .btn-orange.on { background: #00c853; }
-    .btn-purple { background: #7c3aed; }
-    .btn-ptt { grid-column: span 3; background: linear-gradient(135deg, #059669, #10b981); padding: 14px; font-size: 0.95rem; user-select: none; -webkit-user-select: none; }
-    .btn-ptt.talking { background: #ef4444; box-shadow: 0 0 18px rgba(239, 68, 68, 0.7); }
-    .panel { background: var(--card); border-radius: 12px; padding: 14px; border: 1px solid #1e293b; margin-bottom: 12px; }
-    .panel-title { font-weight: 700; font-size: 0.95rem; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; color: #e2e8f0; }
-    .ai-row { display: flex; gap: 8px; flex-wrap: wrap; }
-    .gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: 10px; }
-    .g-item { background: #0f172a; border-radius: 8px; overflow: hidden; border: 1px solid #334155; }
-    .g-item img { width: 100%; height: 95px; object-fit: cover; display: block; cursor: pointer; }
-    .g-meta { padding: 6px; font-size: 0.7rem; color: #94a3b8; }
-    .g-actions { display: flex; gap: 4px; margin-top: 4px; }
-    .g-actions button { flex: 1; padding: 4px; border: none; border-radius: 4px; font-size: 0.7rem; font-weight: 700; cursor: pointer; color: #fff; }
+    .hud { position: absolute; top: 10px; left: 10px; background: rgba(10, 14, 23, 0.75); padding: 4px 10px; border-radius: 6px; font-size: 12px; color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3); }
+    .controls { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 12px; }
+    @media (min-width: 600px) { .controls { grid-template-columns: repeat(3, 1fr); } }
+    button { border: none; border-radius: 10px; padding: 13px 10px; font-size: 13px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; transition: transform 0.1s, opacity 0.2s; color: #fff; }
+    button:active { transform: scale(0.97); }
+    .btn-siren { background: #dc2626; }
+    .btn-siren.active { background: #991b1b; box-shadow: 0 0 12px #ef4444; }
+    .btn-snap { background: #0284c7; }
+    .btn-mic { background: #d97706; }
+    .btn-mic.active { background: #059669; }
+    .btn-ptt { background: #7c3aed; user-select: none; -webkit-user-select: none; }
+    .btn-ptt.active { background: #ec4899; box-shadow: 0 0 12px #ec4899; }
+    .btn-ai { background: #1e293b; border: 1px solid #334155; }
+    .btn-ai.active { background: #0d9488; border-color: #14b8a6; }
+    .btn-share { background: #16a34a; }
+    .card { background: #111827; border: 1px solid #1f2937; border-radius: 12px; padding: 14px; margin-top: 14px; }
+    .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .card-title { font-size: 14px; font-weight: 700; color: #f8fafc; }
+    .gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+    .gal-item { background: #1e293b; border-radius: 8px; overflow: hidden; border: 1px solid #334155; }
+    .gal-item img { width: 100%; height: 100px; object-fit: cover; display: block; cursor: pointer; }
+    .gal-meta { padding: 6px; font-size: 11px; color: #94a3b8; display: flex; justify-content: space-between; align-items: center; }
+    .gal-del { background: #ef4444; color: #fff; border: none; border-radius: 4px; padding: 2px 6px; font-size: 11px; cursor: pointer; }
+    .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #1e293b; color: #fff; padding: 10px 18px; border-radius: 20px; font-size: 13px; border: 1px solid #38bdf8; display: none; z-index: 999; }
   </style>
 </head>
 <body>
 <div class="container">
   <div class="header">
     <div class="title">🛡️ AI CCTV POSKAMLING</div>
-    <div id="connStatus" class="badge">⏳ Menghubungkan EMQX...</div>
+    <div id="statusBadge" class="badge">⏳ Menghubungkan Port 443...</div>
   </div>
 
-  <div class="mode-bar">
-    <button id="btnModeCloud" class="mode-btn active" onclick="setMode('cloud')">⚡ Real-Time WebSocket (Jarak Jauh)</button>
-    <button id="btnModeLocal" class="mode-btn" onclick="setMode('local')">🏠 Mode Lokal (1 WiFi)</button>
-  </div>
-
-  <div id="localBox" class="local-box">
-    <input type="text" id="localIp" value="192.168.1.10" placeholder="IP ESP32 (contoh: 10.89.200.115)">
-    <button class="btn btn-blue" onclick="connectLocal()">Sambungkan</button>
-  </div>
-
-  <div class="video-wrap">
-    <img id="camImg" alt="Menunggu aliran kamera...">
+  <div class="video-box">
+    <img id="camImg" alt="Menunggu aliran kamera..." crossorigin="anonymous" />
     <canvas id="aiCanvas"></canvas>
-    <div class="hud" id="hudText">FPS: 0 | Real-Time EMQX</div>
+    <div class="hud" id="hudText">FPS: 0 | Port 443 Live</div>
   </div>
 
   <div class="controls">
-    <button id="btnSiren" class="btn btn-red" onclick="toggleSiren()">🚨 Sirine: OFF</button>
-    <button class="btn btn-blue" onclick="takeSnapshot()">📸 Ambil Foto</button>
-    <button id="btnMic" class="btn btn-orange" onclick="toggleMic()">🔊 Dengar Mic: OFF</button>
-    <button id="btnPtt" class="btn btn-ptt" onmousedown="startTalk()" onmouseup="stopTalk()" ontouchstart="startTalk(event)" ontouchend="stopTalk(event)">🎙️ TAHAN UNTUK BICARA (WALKIE-TALKIE)</button>
+    <button id="btnSiren" class="btn-siren" onclick="toggleSiren()">🚨 Sirine: OFF</button>
+    <button class="btn-snap" onclick="takeSnapshot()">📸 Ambil Foto</button>
+    <button id="btnMic" class="btn-mic" onclick="toggleMic()">🔊 Dengar Mic: OFF</button>
+    <button id="btnPtt" class="btn-ptt" onmousedown="startTalk()" onmouseup="stopTalk()" ontouchstart="startTalk(event)" ontouchend="stopTalk(event)">🎙️ Tahan Bicara</button>
+    <button id="btnAi" class="btn-ai" onclick="toggleAI()">🤖 Deteksi AI: OFF</button>
+    <button class="btn-share" onclick="copyShareLink()">📋 Salin Link WA</button>
   </div>
 
-  <div class="panel">
-    <div class="panel-title">
-      <span>🧠 AI Deteksi Pintar & Bagikan</span>
-      <button class="btn btn-purple" style="padding:6px 12px;font-size:0.78rem" onclick="copyShareLink()">📋 Salin Link WA/IG</button>
+  <div class="card">
+    <div class="card-header">
+      <div class="card-title">🖼️ Galeri Rekaman Foto Cloud</div>
+      <button style="padding:6px 10px;font-size:12px;background:#334155;" onclick="loadGallery()">🔄 Segarkan</button>
     </div>
-    <div class="ai-row">
-      <button id="btnCoco" class="btn btn-blue" style="flex:1" onclick="toggleCoco()">👁️ Deteksi Objek: OFF</button>
-      <button id="btnPose" class="btn btn-blue" style="flex:1" onclick="togglePose()">🦴 Skeleton Tubuh: OFF</button>
+    <div id="galleryGrid" class="gallery-grid">
+      <div style="font-size:12px;color:#64748b;">Memuat galeri foto...</div>
     </div>
-  </div>
-
-  <div class="panel">
-    <div class="panel-title">
-      <span>🖼️ Galeri Foto Cloud & MicroSD</span>
-      <button class="btn btn-blue" style="padding:5px 10px;font-size:0.75rem" onclick="loadGallery()">🔄 Muat Ulang</button>
-    </div>
-    <div id="galleryGrid" class="gallery-grid">Memuat galeri...</div>
   </div>
 </div>
 
+<div id="toast" class="toast"></div>
+
 <script>
   const CLOUD_URL = "https://cctv-poskamling.firmantoherman.workers.dev";
-  const TOPIC_FRAME = "poskamling/firmantoherman/frame";
-  const TOPIC_CMD   = "poskamling/firmantoherman/cmd";
-  const TOPIC_AUDIO = "poskamling/firmantoherman/audio";
+  const camImg = document.getElementById("camImg");
+  const aiCanvas = document.getElementById("aiCanvas");
+  const ctx = aiCanvas.getContext("2d");
+  const statusBadge = document.getElementById("statusBadge");
+  const hudText = document.getElementById("hudText");
 
-  let mode = 'cloud';
-  let mqttClient = null;
-  let sirenOn = false;
-  let micOn = false;
   let frameCount = 0;
   let lastFpsTime = Date.now();
-  let lastBlobUrl = null;
+  let currentFps = 0;
+  let isFetchingFrame = false;
 
-  let cocoModel = null, poseModel = null;
-  let cocoActive = false, poseActive = false;
-  let audioCtx = null, nextAudioTime = 0;
-  let mediaStream = null, scriptNode = null, talkChunks = [];
+  let sirenOn = false;
+  let micOn = false;
+  let aiOn = false;
+  let cocoModel = null;
+  let lastAudioSeq = "";
+  let audioCtx = null;
 
-  const camImg = document.getElementById('camImg');
-  const aiCanvas = document.getElementById('aiCanvas');
-  const ctx = aiCanvas.getContext('2d');
-  const connStatus = document.getElementById('connStatus');
-  const hudText = document.getElementById('hudText');
+  let mediaRecorder = null;
+  let audioChunks = [];
+  let pttStream = null;
 
-  function initMqtt() {
-    if (mqttClient) { try { mqttClient.end(true); } catch(e){} }
-    const clientId = "web_poskamling_" + Math.random().toString(16).slice(2, 10);
-    mqttClient = mqtt.connect("wss://broker.emqx.io:8084/mqtt", {
-      clientId: clientId,
-      clean: true,
-      protocolVersion: 4,
-      connectTimeout: 8000,
-      reconnectPeriod: 2000
-    });
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.style.display = "block";
+    clearTimeout(window._toastTimer);
+    window._toastTimer = setTimeout(() => { t.style.display = "none"; }, 2500);
+  }
 
-    mqttClient.on('connect', () => {
-      connStatus.textContent = "🟢 Terhubung (EMQX Real-Time)";
-      connStatus.classList.add('online');
-      mqttClient.subscribe(TOPIC_FRAME);
-      mqttClient.subscribe(TOPIC_AUDIO);
-    });
-
-    mqttClient.on('reconnect', () => {
-      connStatus.textContent = "⏳ Menghubungkan Ulang...";
-      connStatus.classList.remove('online');
-    });
-
-    mqttClient.on('error', () => {
-      connStatus.textContent = "⚠️ Koneksi EMQX Terganggu";
-      connStatus.classList.remove('online');
-    });
-
-    mqttClient.on('message', (topic, payload) => {
-      if (mode !== 'cloud') return;
-      if (topic === TOPIC_FRAME) {
-        const blob = new Blob([payload], { type: 'image/jpeg' });
+  async function fetchNextFrame() {
+    if (isFetchingFrame) return;
+    isFetchingFrame = true;
+    try {
+      const res = await fetch(CLOUD_URL + "/frame.jpg?t=" + Date.now(), { cache: "no-store" });
+      if (res.ok) {
+        const blob = await res.blob();
         const url = URL.createObjectURL(blob);
+        const oldUrl = camImg.src;
         camImg.onload = () => {
-          if (lastBlobUrl) URL.revokeObjectURL(lastBlobUrl);
-          lastBlobUrl = url;
-          runAiFrame();
+          if (oldUrl && oldUrl.startsWith("blob:")) URL.revokeObjectURL(oldUrl);
+          frameCount++;
+          const now = Date.now();
+          if (now - lastFpsTime >= 1000) {
+            currentFps = frameCount;
+            frameCount = 0;
+            lastFpsTime = now;
+          }
+          statusBadge.textContent = "🟢 Terhubung (Port 443 Live)";
+          statusBadge.className = "badge online";
+          hudText.textContent = `FPS: ${currentFps} | Port 443 Live`;
+          if (aiOn && cocoModel) runDetection();
         };
         camImg.src = url;
-        frameCount++;
-      } else if (topic === TOPIC_AUDIO && micOn) {
-        playIncomingPcm(payload);
       }
-    });
-  }
-
-  setInterval(() => {
-    const now = Date.now();
-    const fps = Math.round((frameCount * 1000) / (now - lastFpsTime));
-    frameCount = 0;
-    lastFpsTime = now;
-    hudText.textContent = `FPS: ${fps} | ${mode === 'cloud' ? 'Real-Time EMQX' : 'Mode Lokal WiFi'}`;
-  }, 1000);
-
-  function setMode(m) {
-    mode = m;
-    document.getElementById('btnModeCloud').classList.toggle('active', m === 'cloud');
-    document.getElementById('btnModeLocal').classList.toggle('active', m === 'local');
-    document.getElementById('localBox').classList.toggle('show', m === 'local');
-    if (m === 'cloud') {
-      initMqtt();
-    } else {
-      connectLocal();
+    } catch (e) {
+      statusBadge.textContent = "⏳ Menghubungkan Port 443...";
+      statusBadge.className = "badge";
+    } finally {
+      isFetchingFrame = false;
+      setTimeout(fetchNextFrame, 60);
     }
-    loadGallery();
   }
 
-  function connectLocal() {
-    const ip = document.getElementById('localIp').value.trim();
-    if (!ip) return;
-    camImg.src = `http://${ip}:81/stream`;
-    connStatus.textContent = `🟢 Lokal: ${ip}`;
-    connStatus.classList.add('online');
-  }
-
-  function sendCommand(cmd) {
-    if (mode === 'cloud') {
-      if (mqttClient && mqttClient.connected) mqttClient.publish(TOPIC_CMD, cmd);
-    } else {
-      const ip = document.getElementById('localIp').value.trim();
-      if (cmd === 'SIREN') fetch(`http://${ip}/siren?state=1`);
-      else if (cmd === 'SIREN_OFF') fetch(`http://${ip}/siren?state=0`);
-      else if (cmd === 'PHOTO') fetch(`http://${ip}/capture`).then(() => setTimeout(loadGallery, 800));
-    }
+  async function sendCmd(cmd) {
+    try {
+      await fetch(CLOUD_URL + "/cmd?c=" + encodeURIComponent(cmd));
+    } catch (e) {}
   }
 
   function toggleSiren() {
     sirenOn = !sirenOn;
-    const btn = document.getElementById('btnSiren');
+    const btn = document.getElementById("btnSiren");
     btn.textContent = sirenOn ? "🚨 Sirine: ON" : "🚨 Sirine: OFF";
-    btn.classList.toggle('on', sirenOn);
-    sendCommand(sirenOn ? "SIREN" : "SIREN_OFF");
+    btn.classList.toggle("active", sirenOn);
+    sendCmd(sirenOn ? "SIREN" : "SIREN_OFF");
+    showToast(sirenOn ? "Sirine Poskamling Dinyalakan!" : "Sirine Dimatikan");
   }
 
   function takeSnapshot() {
-    sendCommand("PHOTO");
-    setTimeout(loadGallery, 1800);
+    sendCmd("PHOTO");
+    showToast("📸 Perintah foto dikirim ke SD & Cloud...");
+    setTimeout(loadGallery, 2500);
   }
 
-  function toggleMic() {
+  async function toggleMic() {
     micOn = !micOn;
-    const btn = document.getElementById('btnMic');
+    const btn = document.getElementById("btnMic");
     btn.textContent = micOn ? "🔊 Dengar Mic: ON" : "🔊 Dengar Mic: OFF";
-    btn.classList.toggle('on', micOn);
+    btn.classList.toggle("active", micOn);
+    sendCmd(micOn ? "MIC_ON" : "MIC_OFF");
     if (micOn) {
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-      nextAudioTime = audioCtx.currentTime;
-      sendCommand("MIC_ON");
+      if (audioCtx.state === "suspended") await audioCtx.resume();
+      pollAudio();
+      showToast("🔊 Mendengarkan suara Poskamling...");
     } else {
-      sendCommand("MIC_OFF");
+      showToast("🔇 Audio Mic dimatikan");
     }
   }
 
-  function playIncomingPcm(uint8) {
-    if (!audioCtx) return;
-    const int16 = new Int16Array(uint8.buffer, uint8.byteOffset, Math.floor(uint8.byteLength / 2));
-    if (int16.length === 0) return;
-    const buffer = audioCtx.createBuffer(1, int16.length, 16000);
-    const channel = buffer.getChannelData(0);
-    for (let i = 0; i < int16.length; i++) channel[i] = int16[i] / 32768.0;
-    const src = audioCtx.createBufferSource();
-    src.buffer = buffer;
-    src.connect(audioCtx.destination);
-    if (nextAudioTime < audioCtx.currentTime) nextAudioTime = audioCtx.currentTime;
-    src.start(nextAudioTime);
-    nextAudioTime += buffer.duration;
+  async function pollAudio() {
+    if (!micOn) return;
+    try {
+      const res = await fetch(CLOUD_URL + "/audio.pcm?t=" + Date.now(), { cache: "no-store" });
+      if (res.status === 200) {
+        const seq = res.headers.get("X-Audio-Seq");
+        if (seq && seq !== lastAudioSeq) {
+          lastAudioSeq = seq;
+          const buf = await res.arrayBuffer();
+          const int16 = new Int16Array(buf);
+          if (int16.length > 0 && audioCtx) {
+            const float32 = new Float32Array(int16.length);
+            for (let i = 0; i < int16.length; i++) float32[i] = int16[i] / 32768.0;
+            const audioBuf = audioCtx.createBuffer(1, float32.length, 16000);
+            audioBuf.getChannelData(0).set(float32);
+            const src = audioCtx.createBufferSource();
+            src.buffer = audioBuf;
+            src.connect(audioCtx.destination);
+            src.start();
+          }
+        }
+      }
+    } catch (e) {}
+    if (micOn) setTimeout(pollAudio, 120);
   }
 
   async function startTalk(e) {
     if (e) e.preventDefault();
-    const btn = document.getElementById('btnPtt');
-    btn.classList.add('talking');
-    btn.textContent = "🎙️ SEDANG BERBICARA...";
+    const btn = document.getElementById("btnPtt");
+    btn.classList.add("active");
+    btn.textContent = "🎙️ Sedang Bicara...";
     try {
-      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const ctxTalk = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
-      const source = ctxTalk.createMediaStreamSource(mediaStream);
-      scriptNode = ctxTalk.createScriptProcessor(2048, 1, 1);
-      talkChunks = [];
-      scriptNode.onaudioprocess = (ev) => {
+      pttStream = await navigator.mediaDevices.getUserMedia({ audio: { sampleRate: 16000, channelCount: 1 } });
+      const recCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+      const source = recCtx.createMediaStreamSource(pttStream);
+      const processor = recCtx.createScriptProcessor(2048, 1, 1);
+      audioChunks = [];
+      processor.onaudioprocess = (ev) => {
         const input = ev.inputBuffer.getChannelData(0);
         const pcm = new Int16Array(input.length);
         for (let i = 0; i < input.length; i++) {
           let s = Math.max(-1, Math.min(1, input[i]));
           pcm[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
         }
-        talkChunks.push(pcm);
+        audioChunks.push(pcm);
       };
-      source.connect(scriptNode);
-      scriptNode.connect(ctxTalk.destination);
+      source.connect(processor);
+      processor.connect(recCtx.destination);
+      window._recState = { recCtx, source, processor };
     } catch (err) {
-      alert("Izin mikrofon ditolak browser!");
-      stopTalk();
+      showToast("Izin mikrofon ditolak browser");
     }
   }
 
   async function stopTalk(e) {
     if (e) e.preventDefault();
-    const btn = document.getElementById('btnPtt');
-    btn.classList.remove('talking');
-    btn.textContent = "🎙️ TAHAN UNTUK BICARA (WALKIE-TALKIE)";
-    if (mediaStream) {
-      mediaStream.getTracks().forEach(t => t.stop());
-      mediaStream = null;
+    const btn = document.getElementById("btnPtt");
+    btn.classList.remove("active");
+    btn.textContent = "🎙️ Tahan Bicara";
+    if (pttStream) {
+      pttStream.getTracks().forEach(t => t.stop());
+      pttStream = null;
     }
-    if (scriptNode) {
-      scriptNode.disconnect();
-      scriptNode = null;
+    if (window._recState) {
+      window._recState.processor.disconnect();
+      window._recState.source.disconnect();
+      window._recState.recCtx.close();
+      window._recState = null;
     }
-    if (talkChunks.length > 0) {
-      let totalLen = talkChunks.reduce((acc, c) => acc + c.length, 0);
+    if (audioChunks.length > 0) {
+      let totalLen = audioChunks.reduce((acc, c) => acc + c.length, 0);
       let merged = new Int16Array(totalLen);
       let offset = 0;
-      for (let c of talkChunks) { merged.set(c, offset); offset += c.length; }
-      talkChunks = [];
-      await fetch(`${CLOUD_URL}/push_talk`, { method: 'POST', body: merged.buffer });
-      sendCommand("PLAY_TALK");
+      for (let c of audioChunks) { merged.set(c, offset); offset += c.length; }
+      audioChunks = [];
+      showToast("📡 Mengirim suara ke speaker Poskamling...");
+      await fetch(CLOUD_URL + "/push_talk", {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: merged.buffer
+      });
     }
   }
 
-  async function toggleCoco() {
-    cocoActive = !cocoActive;
-    const btn = document.getElementById('btnCoco');
-    if (cocoActive && !cocoModel) {
-      btn.textContent = "⏳ Memuat AI...";
+  async function toggleAI() {
+    aiOn = !aiOn;
+    const btn = document.getElementById("btnAi");
+    btn.textContent = aiOn ? "🤖 Deteksi AI: ON" : "🤖 Deteksi AI: OFF";
+    btn.classList.toggle("active", aiOn);
+    if (aiOn && !cocoModel) {
+      showToast("⏳ Memuat model AI Deteksi...");
       cocoModel = await cocoSsd.load();
+      showToast("✅ Model AI Siap!");
+    } else if (!aiOn) {
+      ctx.clearRect(0, 0, aiCanvas.width, aiCanvas.height);
     }
-    btn.textContent = cocoActive ? "👁️ Deteksi Objek: ON" : "👁️ Deteksi Objek: OFF";
-    btn.classList.toggle('btn-orange', cocoActive);
-    if (!cocoActive && !poseActive) ctx.clearRect(0, 0, aiCanvas.width, aiCanvas.height);
   }
 
-  async function togglePose() {
-    poseActive = !poseActive;
-    const btn = document.getElementById('btnPose');
-    if (poseActive && !poseModel) {
-      btn.textContent = "⏳ Memuat Skeleton...";
-      poseModel = await posenet.load();
-    }
-    btn.textContent = poseActive ? "🦴 Skeleton Tubuh: ON" : "🦴 Skeleton Tubuh: OFF";
-    btn.classList.toggle('btn-orange', poseActive);
-    if (!cocoActive && !poseActive) ctx.clearRect(0, 0, aiCanvas.width, aiCanvas.height);
-  }
-
-  let aiBusy = false;
-  async function runAiFrame() {
-    if ((!cocoActive && !poseActive) || aiBusy || !camImg.naturalWidth) return;
-    aiBusy = true;
-    aiCanvas.width = camImg.naturalWidth;
-    aiCanvas.height = camImg.naturalHeight;
+  async function runDetection() {
+    if (!camImg.naturalWidth) return;
+    aiCanvas.width = camImg.clientWidth;
+    aiCanvas.height = camImg.clientHeight;
+    const predictions = await cocoModel.detect(camImg);
     ctx.clearRect(0, 0, aiCanvas.width, aiCanvas.height);
+    const scaleX = aiCanvas.width / camImg.naturalWidth;
+    const scaleY = aiCanvas.height / camImg.naturalHeight;
 
-    if (cocoActive && cocoModel) {
-      const preds = await cocoModel.detect(camImg);
-      preds.forEach(p => {
-        ctx.strokeStyle = p.class === 'person' ? '#00e676' : '#00e5ff';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(...p.bbox);
-        ctx.fillStyle = 'rgba(0,0,0,0.7)';
-        ctx.fillRect(p.bbox[0], p.bbox[1] - 18, 110, 18);
-        ctx.fillStyle = '#fff';
-        ctx.font = '12px sans-serif';
-        ctx.fillText(`${p.class} ${Math.round(p.score*100)}%`, p.bbox[0] + 4, p.bbox[1] - 5);
-      });
-    }
-
-    if (poseActive && poseModel) {
-      const pose = await poseModel.estimateSinglePose(camImg);
-      pose.keypoints.forEach(k => {
-        if (k.score > 0.4) {
-          ctx.beginPath();
-          ctx.arc(k.position.x, k.position.y, 4, 0, 2 * Math.PI);
-          ctx.fillStyle = '#ff1744';
-          ctx.fill();
-        }
-      });
-    }
-    aiBusy = false;
-  }
-
-  async function loadGallery() {
-    const grid = document.getElementById('galleryGrid');
-    grid.innerHTML = "Memuat foto...";
-    try {
-      const res = await fetch(`${CLOUD_URL}/list_gallery`);
-      const list = await res.json();
-      if (!list || list.length === 0) {
-        grid.innerHTML = "<div style='color:#94a3b8;font-size:0.85rem'>Belum ada foto tersimpan.</div>";
-        return;
-      }
-      grid.innerHTML = list.map(item => `
-        <div class="g-item">
-          <img src="${CLOUD_URL}/view_gallery?id=${item.id}" onclick="window.open('${CLOUD_URL}/view_gallery?id=${item.id}','_blank')">
-          <div class="g-meta">
-            <div>${item.time || item.name}</div>
-            <div class="g-actions">
-              <button style="background:#0284c7" onclick="window.open('${CLOUD_URL}/view_gallery?id=${item.id}','_blank')">Lihat</button>
-              <button style="background:#dc2626" onclick="delPhoto('${item.id}')">Hapus</button>
-            </div>
-          </div>
-        </div>
-      `).join('');
-    } catch (e) {
-      grid.innerHTML = "<div style='color:#f87171;font-size:0.85rem'>Gagal memuat galeri.</div>";
-    }
-  }
-
-  async function delPhoto(id) {
-    await fetch(`${CLOUD_URL}/del_gallery?id=${id}`);
-    loadGallery();
+    predictions.forEach(p => {
+      if (p.score < 0.5) return;
+      const [x, y, w, h] = p.bbox;
+      const sx = x * scaleX, sy = y * scaleY, sw = w * scaleX, sh = h * scaleY;
+      ctx.strokeStyle = p.class === "person" ? "#ef4444" : "#38bdf8";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(sx, sy, sw, sh);
+      ctx.fillStyle = p.class === "person" ? "#ef4444" : "#38bdf8";
+      ctx.fillRect(sx, sy - 20, 120, 20);
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 12px sans-serif";
+      ctx.fillText(`${p.class.toUpperCase()} ${Math.round(p.score * 100)}%`, sx + 4, sy - 6);
+    });
   }
 
   function copyShareLink() {
-    const shareUrl = window.location.origin + window.location.pathname;
-    navigator.clipboard.writeText(shareUrl);
-    alert("Link CCTV Poskamling berhasil disalin! Silakan tempel di WhatsApp, Telegram, atau IG:
-" + shareUrl);
+    const cleanUrl = window.location.origin + window.location.pathname;
+    navigator.clipboard.writeText(cleanUrl).then(() => {
+      showToast("📋 Link CCTV disalin! Siap tempel ke WA/Telegram");
+    });
   }
 
-  initMqtt();
+  async function loadGallery() {
+    const grid = document.getElementById("galleryGrid");
+    try {
+      const res = await fetch(CLOUD_URL + "/list_gallery?t=" + Date.now());
+      const list = await res.json();
+      if (!list || list.length === 0) {
+        grid.innerHTML = '<div style="font-size:12px;color:#64748b;">Belum ada foto tersimpan.</div>';
+        return;
+      }
+      grid.innerHTML = list.map(item => `
+        <div class="gal-item">
+          <img src="${CLOUD_URL}/view_gallery?id=${item.id}" onclick="window.open('${CLOUD_URL}/view_gallery?id=${item.id}', '_blank')" />
+          <div class="gal-meta">
+            <span>${item.time || item.name}</span>
+            <button class="gal-del" onclick="deletePhoto('${item.id}')">Hapus</button>
+          </div>
+        </div>
+      `).join("");
+    } catch (e) {
+      grid.innerHTML = '<div style="font-size:12px;color:#ef4444;">Gagal memuat galeri.</div>';
+    }
+  }
+
+  async function deletePhoto(id) {
+    await fetch(CLOUD_URL + "/del_gallery?id=" + encodeURIComponent(id));
+    showToast("🗑️ Foto dihapus");
+    loadGallery();
+  }
+
+  fetchNextFrame();
   loadGallery();
 </script>
 </body>
