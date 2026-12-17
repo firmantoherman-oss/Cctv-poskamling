@@ -3,8 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AI CCTV Poskamling — Live Monitoring</title>
-  <script src="https://cdn.ably.com/lib/ably.min-3.js"></script>
+  <title>AI CCTV Poskamling — Live HD Monitoring</title>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0"></script>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3"></script>
   <style>
@@ -139,13 +138,13 @@
 
   <div class="header">
     <h2>🛡️ AI CCTV Poskamling</h2>
-    <span id="statusBadge" class="badge">⏳ Menghubungkan Ably...</span>
+    <span id="statusBadge" class="badge">⏳ Menghubungkan Stream...</span>
   </div>
 
   <div class="video-box">
-    <img id="camImg" alt="Menunggu aliran kamera..." />
+    <img id="camImg" alt="Menunggu aliran kamera HD..." />
     <canvas id="aiCanvas"></canvas>
-    <div class="hud" id="hudInfo">FPS: 0 | Ably Real-Time (Low Latency)</div>
+    <div class="hud" id="hudInfo">FPS: 0 | HD 640x480 Real-Time</div>
   </div>
 
   <div class="controls">
@@ -170,8 +169,8 @@
   </div>
 
   <script>
-    const ABLY_KEY = "-xuvCw.o-NUuw:yhckOuBUpCRm99UrpI2_MdDngrjwuUaMZ9RANqAMRAc";
     const CLOUD_URL = "https://cctv-poskamling.firmantoherman.workers.dev";
+    const WS_URL    = "wss://cctv-poskamling.firmantoherman.workers.dev/ws_view";
 
     const statusBadge = document.getElementById("statusBadge");
     const camImg = document.getElementById("camImg");
@@ -179,135 +178,89 @@
     const aiCanvas = document.getElementById("aiCanvas");
     const ctx = aiCanvas.getContext("2d");
 
+    let ws = null;
     let frameCount = 0;
     let lastFpsTime = Date.now();
-    let lastCamTs = 0;
+    let prevObjectUrl = null;
     let sirenOn = false;
     let micOn = false;
     let aiOn = false;
     let cocoModel = null;
     let audioCtx = null;
 
-    const ably = AblyPubSub.createClient({
-      key: ABLY_KEY,
-      clientId: "web_viewer_" + Math.floor(Math.random() * 100000)
-    });
+    function connectStream() {
+      ws = new WebSocket(WS_URL);
+      ws.binaryType = "arraybuffer";
 
-    const videoChColon = ably.channels.get("poskamling:video");
-    const videoChSlash = ably.channels.get("poskamling/video");
-    const audioChColon = ably.channels.get("poskamling:audio");
-    const audioChSlash = ably.channels.get("poskamling/audio");
-    const cmdCh        = ably.channels.get("poskamling:cmd");
-    const cmdChSlash   = ably.channels.get("poskamling/cmd");
-
-    ably.connection.on("connected", () => {
-      statusBadge.textContent = "🟢 Terhubung (Ably Live)";
-      statusBadge.classList.remove("error");
-      statusBadge.classList.add("connected");
-    });
-
-    ably.connection.on("disconnected", () => {
-      statusBadge.textContent = "🟡 Menyambung ulang...";
-      statusBadge.classList.remove("connected");
-    });
-
-    ably.connection.on("failed", (err) => {
-      statusBadge.textContent = "🔴 Gagal Ably: " + (err.reason ? err.reason.message : "Error");
-      statusBadge.classList.remove("connected");
-      statusBadge.classList.add("error");
-    });
-
-    function decodeRawString(data) {
-      if (!data) return "";
-      if (typeof data === "string") return data;
-      if (data instanceof Uint8Array) return new TextDecoder().decode(data);
-      if (data instanceof ArrayBuffer) return new TextDecoder().decode(new Uint8Array(data));
-      if (ArrayBuffer.isView(data)) return new TextDecoder().decode(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
-      return "";
-    }
-
-    let latestB64 = null;
-    let renderScheduled = false;
-
-    function renderLoop() {
-      renderScheduled = false;
-      if (!latestB64) return;
-      const b64ToDraw = latestB64;
-      latestB64 = null;
-
-      camImg.onload = () => {
-        if (aiOn && cocoModel) runAIDetection();
+      ws.onopen = () => {
+        statusBadge.textContent = "🟢 Live HD (Zero Delay)";
+        statusBadge.classList.remove("error");
+        statusBadge.classList.add("connected");
       };
-      camImg.src = "data:image/jpeg;base64," + b64ToDraw;
-    }
 
-    function handleVideoMsg(msg) {
-      if (msg.timestamp && (Date.now() - msg.timestamp > 1200)) return;
+      ws.onclose = () => {
+        statusBadge.textContent = "🟡 Menyambung ulang...";
+        statusBadge.classList.remove("connected");
+        setTimeout(connectStream, 2000);
+      };
 
-      const raw = decodeRawString(msg.data);
-      if (raw.length < 100) return;
+      ws.onerror = () => {
+        statusBadge.textContent = "🔴 Gagal Koneksi Stream";
+        statusBadge.classList.add("error");
+      };
 
-      let b64 = raw;
-      const sep = raw.indexOf("|");
-      if (sep > 0 && sep < 15) {
-        const ts = parseInt(raw.substring(0, sep), 10);
-        if (!isNaN(ts)) {
-          if (ts < lastCamTs && (lastCamTs - ts) < 60000) return;
-          lastCamTs = ts;
+      ws.onmessage = (ev) => {
+        if (typeof ev.data === "string") return;
+        const view = new Uint8Array(ev.data);
+        if (view.length < 2) return;
+
+        const packetType = view[0];
+        const payload = view.subarray(1);
+
+        // 0x01 = Frame Video JPEG HD
+        if (packetType === 0x01) {
+          const blob = new Blob([payload], { type: "image/jpeg" });
+          const url = URL.createObjectURL(blob);
+          camImg.onload = () => {
+            if (prevObjectUrl) URL.revokeObjectURL(prevObjectUrl);
+            prevObjectUrl = url;
+            if (aiOn && cocoModel) runAIDetection();
+          };
+          camImg.src = url;
+
+          frameCount++;
+          const now = Date.now();
+          if (now - lastFpsTime >= 1000) {
+            hudInfo.textContent = `FPS: ${frameCount} | HD 640x480 Real-Time`;
+            frameCount = 0;
+            lastFpsTime = now;
+          }
         }
-        b64 = raw.substring(sep + 1);
-      }
+        // 0x02 = Audio Mic PCM16
+        else if (packetType === 0x02 && micOn) {
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+          const aligned = new Uint8Array(payload.length);
+          aligned.set(payload);
+          const pcm16 = new Int16Array(aligned.buffer);
+          const float32 = new Float32Array(pcm16.length);
+          for (let i = 0; i < pcm16.length; i++) float32[i] = pcm16[i] / 32768.0;
 
-      b64 = b64.replace(/[^A-Za-z0-9+/=]/g, "");
-      if (b64.length < 100) return;
-
-      latestB64 = b64;
-      if (!renderScheduled) {
-        renderScheduled = true;
-        requestAnimationFrame(renderLoop);
-      }
-
-      frameCount++;
-      const now = Date.now();
-      if (now - lastFpsTime >= 1000) {
-        hudInfo.textContent = `FPS: ${frameCount} | Ably Real-Time (Low Latency)`;
-        frameCount = 0;
-        lastFpsTime = now;
-      }
+          const buffer = audioCtx.createBuffer(1, float32.length, 16000);
+          buffer.getChannelData(0).set(float32);
+          const src = audioCtx.createBufferSource();
+          src.buffer = buffer;
+          src.connect(audioCtx.destination);
+          src.start();
+        }
+      };
     }
 
-    videoChColon.subscribe(handleVideoMsg);
-    videoChSlash.subscribe(handleVideoMsg);
-
-    function handleAudioMsg(msg) {
-      if (!micOn) return;
-      if (msg.timestamp && (Date.now() - msg.timestamp > 1200)) return;
-      const b64 = decodeRawString(msg.data).replace(/[^A-Za-z0-9+/=]/g, "");
-      if (b64.length < 4) return;
-
-      const bin = atob(b64);
-      const rawBytes = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) rawBytes[i] = bin.charCodeAt(i);
-
-      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
-      const pcm16 = new Int16Array(rawBytes.buffer);
-      const float32 = new Float32Array(pcm16.length);
-      for (let i = 0; i < pcm16.length; i++) float32[i] = pcm16[i] / 32768.0;
-
-      const buffer = audioCtx.createBuffer(1, float32.length, 16000);
-      buffer.getChannelData(0).set(float32);
-      const src = audioCtx.createBufferSource();
-      src.buffer = buffer;
-      src.connect(audioCtx.destination);
-      src.start();
-    }
-
-    audioChColon.subscribe(handleAudioMsg);
-    audioChSlash.subscribe(handleAudioMsg);
+    connectStream();
 
     function sendCmd(c) {
-      cmdCh.publish("control", c);
-      cmdChSlash.publish("control", c);
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(c);
+      }
       if (c === "PHOTO") setTimeout(loadGallery, 2500);
     }
 
