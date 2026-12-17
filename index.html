@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AI CCTV Poskamling — Live HD Monitoring</title>
+  <title>AI CCTV Poskamling — Live Monitoring</title>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0"></script>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3"></script>
   <style>
@@ -40,7 +40,6 @@
       color: #fbbf24;
     }
     .badge.connected { background: #064e3b; color: #34d399; border: 1px solid #10b981; }
-    .badge.error { background: #7f1d1d; color: #fca5a5; border: 1px solid #ef4444; }
     .video-box {
       position: relative;
       width: 100%;
@@ -138,7 +137,7 @@
 
   <div class="header">
     <h2>🛡️ AI CCTV Poskamling</h2>
-    <span id="statusBadge" class="badge">⏳ Menghubungkan Stream...</span>
+    <span id="statusBadge" class="badge">⏳ Menghubungkan Kamera HD...</span>
   </div>
 
   <div class="video-box">
@@ -170,7 +169,6 @@
 
   <script>
     const CLOUD_URL = "https://cctv-poskamling.firmantoherman.workers.dev";
-    const WS_URL    = "wss://cctv-poskamling.firmantoherman.workers.dev/ws_view";
 
     const statusBadge = document.getElementById("statusBadge");
     const camImg = document.getElementById("camImg");
@@ -178,7 +176,6 @@
     const aiCanvas = document.getElementById("aiCanvas");
     const ctx = aiCanvas.getContext("2d");
 
-    let ws = null;
     let frameCount = 0;
     let lastFpsTime = Date.now();
     let prevObjectUrl = null;
@@ -188,79 +185,82 @@
     let cocoModel = null;
     let audioCtx = null;
 
-    function connectStream() {
-      ws = new WebSocket(WS_URL);
-      ws.binaryType = "arraybuffer";
+    // 1. Streaming Loop HD VGA (Zero-Config, Anti-Lag, Tanpa Durable Objects)
+    async function streamLoop() {
+      while (true) {
+        try {
+          const res = await fetch(CLOUD_URL + "/get_frame?t=" + Date.now(), { cache: "no-store" });
+          if (res.status === 200) {
+            const blob = await res.blob();
+            if (blob.size > 500) {
+              const url = URL.createObjectURL(blob);
+              await new Promise((resolve) => {
+                camImg.onload = () => {
+                  if (prevObjectUrl) URL.revokeObjectURL(prevObjectUrl);
+                  prevObjectUrl = url;
+                  if (aiOn && cocoModel) runAIDetection();
+                  resolve();
+                };
+                camImg.onerror = () => resolve();
+                camImg.src = url;
+              });
 
-      ws.onopen = () => {
-        statusBadge.textContent = "🟢 Live HD (Zero Delay)";
-        statusBadge.classList.remove("error");
-        statusBadge.classList.add("connected");
-      };
+              statusBadge.textContent = "🟢 Live HD (640x480)";
+              statusBadge.classList.add("connected");
 
-      ws.onclose = () => {
-        statusBadge.textContent = "🟡 Menyambung ulang...";
-        statusBadge.classList.remove("connected");
-        setTimeout(connectStream, 2000);
-      };
-
-      ws.onerror = () => {
-        statusBadge.textContent = "🔴 Gagal Koneksi Stream";
-        statusBadge.classList.add("error");
-      };
-
-      ws.onmessage = (ev) => {
-        if (typeof ev.data === "string") return;
-        const view = new Uint8Array(ev.data);
-        if (view.length < 2) return;
-
-        const packetType = view[0];
-        const payload = view.subarray(1);
-
-        // 0x01 = Frame Video JPEG HD
-        if (packetType === 0x01) {
-          const blob = new Blob([payload], { type: "image/jpeg" });
-          const url = URL.createObjectURL(blob);
-          camImg.onload = () => {
-            if (prevObjectUrl) URL.revokeObjectURL(prevObjectUrl);
-            prevObjectUrl = url;
-            if (aiOn && cocoModel) runAIDetection();
-          };
-          camImg.src = url;
-
-          frameCount++;
-          const now = Date.now();
-          if (now - lastFpsTime >= 1000) {
-            hudInfo.textContent = `FPS: ${frameCount} | HD 640x480 Real-Time`;
-            frameCount = 0;
-            lastFpsTime = now;
+              frameCount++;
+              const now = Date.now();
+              if (now - lastFpsTime >= 1000) {
+                hudInfo.textContent = `FPS: ${frameCount} | HD 640x480 Real-Time`;
+                frameCount = 0;
+                lastFpsTime = now;
+              }
+            }
+          } else {
+            await new Promise(r => setTimeout(r, 150));
           }
+        } catch (e) {
+          statusBadge.textContent = "🟡 Menyambung ulang...";
+          statusBadge.classList.remove("connected");
+          await new Promise(r => setTimeout(r, 500));
         }
-        // 0x02 = Audio Mic PCM16
-        else if (packetType === 0x02 && micOn) {
-          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
-          const aligned = new Uint8Array(payload.length);
-          aligned.set(payload);
-          const pcm16 = new Int16Array(aligned.buffer);
-          const float32 = new Float32Array(pcm16.length);
-          for (let i = 0; i < pcm16.length; i++) float32[i] = pcm16[i] / 32768.0;
-
-          const buffer = audioCtx.createBuffer(1, float32.length, 16000);
-          buffer.getChannelData(0).set(float32);
-          const src = audioCtx.createBufferSource();
-          src.buffer = buffer;
-          src.connect(audioCtx.destination);
-          src.start();
-        }
-      };
+      }
     }
 
-    connectStream();
-
-    function sendCmd(c) {
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(c);
+    // 2. Audio Mic Loop Real-Time
+    let lastAudioSeq = "";
+    async function audioLoop() {
+      while (true) {
+        if (micOn) {
+          try {
+            const res = await fetch(CLOUD_URL + "/get_audio?t=" + Date.now(), { cache: "no-store" });
+            const seq = res.headers.get("X-Seq") || "";
+            if (res.status === 200 && (!seq || seq !== lastAudioSeq)) {
+              lastAudioSeq = seq;
+              const buf = await res.arrayBuffer();
+              if (buf.byteLength > 10) {
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+                const pcm16 = new Int16Array(buf);
+                const float32 = new Float32Array(pcm16.length);
+                for (let i = 0; i < pcm16.length; i++) float32[i] = pcm16[i] / 32768.0;
+                const audioBuf = audioCtx.createBuffer(1, float32.length, 16000);
+                audioBuf.getChannelData(0).set(float32);
+                const src = audioCtx.createBufferSource();
+                src.buffer = audioBuf;
+                src.connect(audioCtx.destination);
+                src.start();
+              }
+            }
+          } catch (e) {}
+          await new Promise(r => setTimeout(r, 110));
+        } else {
+          await new Promise(r => setTimeout(r, 300));
+        }
       }
+    }
+
+    async function sendCmd(c) {
+      await fetch(CLOUD_URL + "/cmd?c=" + encodeURIComponent(c));
       if (c === "PHOTO") setTimeout(loadGallery, 2500);
     }
 
@@ -281,6 +281,7 @@
       sendCmd(micOn ? "MIC_ON" : "MIC_OFF");
     }
 
+    // 3. Walkie-Talkie PTT
     let mediaRecorder = null;
     let audioChunks = [];
     async function startTalk(e) {
@@ -334,6 +335,7 @@
       sendCmd("PLAY_TALK");
     }
 
+    // 4. AI Deteksi Objek (COCO-SSD)
     async function toggleAI() {
       aiOn = !aiOn;
       const btn = document.getElementById("btnAi");
@@ -368,6 +370,7 @@
       });
     }
 
+    // 5. Bagikan Link ke WA / IG
     function shareLink() {
       const shareUrl = window.location.origin + window.location.pathname;
       if (navigator.share) {
@@ -382,6 +385,7 @@
       }
     }
 
+    // 6. Galeri Foto Cloud
     async function loadGallery() {
       const grid = document.getElementById("galleryGrid");
       try {
@@ -402,6 +406,8 @@
       }
     }
 
+    streamLoop();
+    audioLoop();
     loadGallery();
   </script>
 </body>
