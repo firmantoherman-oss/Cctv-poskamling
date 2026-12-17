@@ -118,25 +118,19 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      margin-bottom: 10px;
       flex-wrap: wrap;
       gap: 8px;
-      margin-bottom: 12px;
     }
-    .tab-group {
-      display: flex;
-      gap: 6px;
-    }
+    .tab-group { display: flex; gap: 6px; }
     .tab-btn {
-      padding: 7px 12px;
+      padding: 6px 12px;
       font-size: 0.8rem;
-      background: #1e293b;
-      color: #cbd5e1;
       border-radius: 8px;
+      background: #1e293b;
+      color: #94a3b8;
     }
-    .tab-btn.active {
-      background: #0284c7;
-      color: #fff;
-    }
+    .tab-btn.active { background: #0284c7; color: #fff; }
     .gallery-grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
@@ -151,7 +145,7 @@
     }
     .gal-item img { width: 100%; height: 95px; object-fit: cover; display: block; cursor: pointer; }
     .gal-meta { font-size: 0.7rem; color: #94a3b8; padding: 4px; }
-    .sd-card-item {
+    .sd-file-card {
       background: #0f172a;
       border: 1px solid #334155;
       border-radius: 8px;
@@ -159,34 +153,23 @@
       text-align: center;
       cursor: pointer;
     }
-    .sd-card-item:hover { border-color: #38bdf8; }
-    .sd-name { font-size: 0.76rem; font-weight: 600; color: #e2e8f0; margin-top: 4px; word-break: break-all; }
-    .sd-size { font-size: 0.68rem; color: #94a3b8; margin-top: 2px; }
-    .modal-bg {
+    .sd-file-card:hover { border-color: #38bdf8; }
+    .modal-overlay {
       display: none;
       position: fixed;
-      inset: 0;
-      background: rgba(2, 6, 23, 0.88);
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(0,0,0,0.85);
       z-index: 999;
-      align-items: center;
       justify-content: center;
+      align-items: center;
+      flex-direction: column;
       padding: 16px;
     }
-    .modal-box {
-      background: #131b2e;
-      border: 1px solid #334155;
-      border-radius: 12px;
-      max-width: 680px;
-      width: 100%;
-      padding: 12px;
-      text-align: center;
-    }
-    .modal-box img {
-      width: 100%;
-      max-height: 75vh;
-      object-fit: contain;
-      border-radius: 8px;
-      background: #020617;
+    .modal-overlay img {
+      max-width: 95%;
+      max-height: 78vh;
+      border-radius: 10px;
+      border: 2px solid #38bdf8;
     }
   </style>
 </head>
@@ -194,11 +177,11 @@
 
   <div class="header">
     <h2>🛡️ AI CCTV Poskamling</h2>
-    <span id="statusBadge" class="badge">⏳ Menghubungkan Kamera HD...</span>
+    <span id="statusBadge" class="badge">⏳ Menghubungkan Cloudflare...</span>
   </div>
 
   <div class="video-box">
-    <img id="camImg" alt="Menunggu aliran kamera HD..." />
+    <img id="camImg" alt="Menunggu aliran kamera..." />
     <canvas id="aiCanvas"></canvas>
     <div class="hud" id="hudInfo">FPS: 0 | HD 640x480 Real-Time</div>
   </div>
@@ -218,28 +201,25 @@
   <div class="gallery-section">
     <div class="gallery-header">
       <div class="tab-group">
-        <button id="tabCloud" class="tab-btn active" onclick="switchGalleryTab('cloud')">☁️ Galeri Cloud</button>
-        <button id="tabSD" class="tab-btn" onclick="switchGalleryTab('sd')">💾 Galeri MicroSD</button>
+        <button id="tabCloud" class="tab-btn active" onclick="switchTab('cloud')">☁️ Galeri Cloud</button>
+        <button id="tabSd" class="tab-btn" onclick="switchTab('sd')">💾 Galeri MicroSD</button>
       </div>
-      <button style="padding:6px 10px;font-size:0.78rem;background:#334155" onclick="refreshActiveGallery()">🔄 Muat Ulang</button>
+      <button style="padding:6px 10px;font-size:0.78rem;background:#334155" onclick="refreshCurrentTab()">🔄 Muat Ulang</button>
     </div>
     <div id="galleryGrid" class="gallery-grid">
       <div style="font-size:0.82rem;color:#94a3b8;">Memuat foto...</div>
     </div>
   </div>
 
-  <div id="sdModal" class="modal-bg" onclick="closeModal(event)">
-    <div class="modal-box" onclick="event.stopPropagation()">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-        <strong id="sdModalTitle" style="font-size:0.9rem;color:#38bdf8;">Memuat foto MicroSD...</strong>
-        <button style="padding:5px 10px;background:#dc2626;font-size:0.78rem;" onclick="document.getElementById('sdModal').style.display='none'">✖ Tutup</button>
-      </div>
-      <img id="sdModalImg" alt="Foto MicroSD" />
-    </div>
+  <div id="sdModal" class="modal-overlay" onclick="this.style.display='none'">
+    <div id="sdModalTitle" style="color:#38bdf8;font-weight:600;margin-bottom:10px;">Memuat foto dari MicroSD...</div>
+    <img id="sdModalImg" src="" />
+    <div style="color:#94a3b8;font-size:0.8rem;margin-top:8px;">Ketuk di mana saja untuk menutup</div>
   </div>
 
   <script>
     const CLOUD_URL = "https://cctv-poskamling.firmantoherman.workers.dev";
+    const PUBLIC_LIVE_URL = "https://firmantoherman-oss.github.io/Cctv-poskamling/";
 
     const statusBadge = document.getElementById("statusBadge");
     const camImg = document.getElementById("camImg");
@@ -258,47 +238,38 @@
     let cocoModel = null;
     let poseDetector = null;
     let audioCtx = null;
-    let isProcessingAI = false;
-    let activeTab = "cloud";
+    let lastAudioSeq = "";
+    let currentTab = "cloud";
 
-    const SKELETON_PAIRS = [
-      [5, 6], [5, 7], [7, 9], [6, 8], [8, 10],
-      [5, 11], [6, 12], [11, 12],
-      [11, 13], [13, 15], [12, 14], [14, 16]
+    const CONNECTIONS = [
+      [5,7],[7,9],[6,8],[8,10],[5,6],[5,11],[6,12],[11,12],[11,13],[13,15],[12,14],[14,16]
     ];
 
-    // 1. Streaming Loop HD VGA (6-8 FPS Stabil)
-    async function streamLoop() {
-      while (true) {
-        try {
-          const headers = lastEtag ? { "If-None-Match": lastEtag } : {};
-          const res = await fetch(CLOUD_URL + "/get_frame?t=" + Date.now(), {
-            cache: "no-store",
-            headers
-          });
+    async function pollVideoFrame() {
+      try {
+        const headers = {};
+        if (lastEtag) headers["If-None-Match"] = lastEtag;
 
-          if (res.status === 304) {
-            await new Promise(r => setTimeout(r, 35));
-            continue;
-          }
+        const res = await fetch(CLOUD_URL + "/get_frame?t=" + Date.now(), {
+          headers,
+          cache: "no-store"
+        });
 
-          if (res.status === 200) {
-            const etag = res.headers.get("ETag");
-            if (etag) lastEtag = etag;
-
+        if (res.status === 200) {
+          const newEtag = res.headers.get("ETag") || "";
+          if (!newEtag || newEtag !== lastEtag) {
+            if (newEtag) lastEtag = newEtag;
             const blob = await res.blob();
-            if (blob.size > 500) {
+            if (blob.size > 100) {
               const url = URL.createObjectURL(blob);
+              camImg.onload = async () => {
+                if (prevObjectUrl) URL.revokeObjectURL(prevObjectUrl);
+                prevObjectUrl = url;
+                if (aiOn || skelOn) await runAllAI();
+              };
               camImg.src = url;
-              try {
-                await camImg.decode();
-              } catch (e) {}
 
-              if (prevObjectUrl) URL.revokeObjectURL(prevObjectUrl);
-              prevObjectUrl = url;
-              if ((aiOn || skelOn) && !isProcessingAI) runVisualAI();
-
-              statusBadge.textContent = "🟢 Live HD (640x480)";
+              statusBadge.textContent = "🟢 Live HD (Cloudflare)";
               statusBadge.classList.add("connected");
 
               frameCount++;
@@ -309,33 +280,34 @@
                 lastFpsTime = now;
               }
             }
-          } else {
-            await new Promise(r => setTimeout(r, 80));
           }
-        } catch (e) {
-          statusBadge.textContent = "🟡 Menyambung ulang...";
+        } else if (res.status === 404) {
+          statusBadge.textContent = "🟡 Menunggu kamera...";
           statusBadge.classList.remove("connected");
-          await new Promise(r => setTimeout(r, 400));
         }
+      } catch (e) {
+        statusBadge.textContent = "🟡 Menyambung ulang...";
+        statusBadge.classList.remove("connected");
       }
+      setTimeout(pollVideoFrame, 120);
     }
+    pollVideoFrame();
 
-    // 2. Audio Mic Loop Real-Time
-    let lastAudioSeq = "";
-    async function audioLoop() {
-      while (true) {
-        if (micOn) {
-          try {
-            const res = await fetch(CLOUD_URL + "/get_audio?t=" + Date.now(), { cache: "no-store" });
+    async function pollAudio() {
+      if (micOn) {
+        try {
+          const res = await fetch(CLOUD_URL + "/get_audio?t=" + Date.now(), { cache: "no-store" });
+          if (res.status === 200) {
             const seq = res.headers.get("X-Seq") || "";
-            if (res.status === 200 && (!seq || seq !== lastAudioSeq)) {
+            if (seq !== lastAudioSeq) {
               lastAudioSeq = seq;
               const buf = await res.arrayBuffer();
-              if (buf.byteLength > 10) {
+              if (buf.byteLength > 0) {
                 if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
                 const pcm16 = new Int16Array(buf);
                 const float32 = new Float32Array(pcm16.length);
                 for (let i = 0; i < pcm16.length; i++) float32[i] = pcm16[i] / 32768.0;
+
                 const audioBuf = audioCtx.createBuffer(1, float32.length, 16000);
                 audioBuf.getChannelData(0).set(float32);
                 const src = audioCtx.createBufferSource();
@@ -344,17 +316,16 @@
                 src.start();
               }
             }
-          } catch (e) {}
-          await new Promise(r => setTimeout(r, 110));
-        } else {
-          await new Promise(r => setTimeout(r, 300));
-        }
+          }
+        } catch (e) {}
       }
+      setTimeout(pollAudio, 120);
     }
+    pollAudio();
 
     async function sendCmd(c) {
       await fetch(CLOUD_URL + "/cmd?c=" + encodeURIComponent(c));
-      if (c === "PHOTO") setTimeout(() => { if (activeTab === "cloud") loadGallery(); }, 2500);
+      if (c === "PHOTO") setTimeout(loadGallery, 2500);
     }
 
     function toggleSiren() {
@@ -374,7 +345,6 @@
       sendCmd(micOn ? "MIC_ON" : "MIC_OFF");
     }
 
-    // 3. Walkie-Talkie PTT
     let mediaRecorder = null;
     let audioChunks = [];
     async function startTalk(e) {
@@ -428,7 +398,6 @@
       sendCmd("PLAY_TALK");
     }
 
-    // 4. AI Deteksi Objek (COCO-SSD) & AI Skeleton (MoveNet)
     async function toggleAI() {
       aiOn = !aiOn;
       const btn = document.getElementById("btnAi");
@@ -448,7 +417,7 @@
       btn.textContent = skelOn ? "🦴 AI Skeleton: ON" : "🦴 AI Skeleton: OFF";
       btn.classList.toggle("on", skelOn);
       if (skelOn && !poseDetector) {
-        btn.textContent = "⏳ Memuat Skeleton...";
+        btn.textContent = "⏳ Memuat Pose...";
         poseDetector = await poseDetection.createDetector(
           poseDetection.SupportedModels.MoveNet,
           { modelType: poseDetection.movenet.modelType.SINGLEPOSE_LIGHTNING }
@@ -458,95 +427,87 @@
       if (!aiOn && !skelOn) ctx.clearRect(0, 0, aiCanvas.width, aiCanvas.height);
     }
 
-    async function runVisualAI() {
+    async function runAllAI() {
       if (!camImg.complete || camImg.naturalWidth === 0) return;
-      isProcessingAI = true;
-      try {
-        aiCanvas.width = camImg.clientWidth;
-        aiCanvas.height = camImg.clientHeight;
-        const scaleX = aiCanvas.width / camImg.naturalWidth;
-        const scaleY = aiCanvas.height / camImg.naturalHeight;
-        ctx.clearRect(0, 0, aiCanvas.width, aiCanvas.height);
+      aiCanvas.width = camImg.clientWidth;
+      aiCanvas.height = camImg.clientHeight;
+      ctx.clearRect(0, 0, aiCanvas.width, aiCanvas.height);
+      const scaleX = aiCanvas.width / camImg.naturalWidth;
+      const scaleY = aiCanvas.height / camImg.naturalHeight;
 
-        if (aiOn && cocoModel) {
-          const predictions = await cocoModel.detect(camImg);
-          predictions.forEach(p => {
-            if (p.score < 0.5) return;
-            const [x, y, w, h] = p.bbox;
-            ctx.strokeStyle = p.class === "person" ? "#ef4444" : "#22c55e";
-            ctx.lineWidth = 2.5;
-            ctx.strokeRect(x * scaleX, y * scaleY, w * scaleX, h * scaleY);
-            ctx.fillStyle = ctx.strokeStyle;
-            ctx.font = "bold 12px sans-serif";
-            ctx.fillText(`${p.class.toUpperCase()} ${Math.round(p.score * 100)}%`, x * scaleX, Math.max(14, y * scaleY - 4));
-          });
-        }
+      if (aiOn && cocoModel) {
+        const predictions = await cocoModel.detect(camImg);
+        predictions.forEach(p => {
+          if (p.score < 0.5) return;
+          const [x, y, w, h] = p.bbox;
+          ctx.strokeStyle = p.class === "person" ? "#ef4444" : "#22c55e";
+          ctx.lineWidth = 2.5;
+          ctx.strokeRect(x * scaleX, y * scaleY, w * scaleX, h * scaleY);
+          ctx.fillStyle = ctx.strokeStyle;
+          ctx.font = "bold 12px sans-serif";
+          ctx.fillText(`${p.class.toUpperCase()} ${Math.round(p.score * 100)}%`, x * scaleX, Math.max(14, y * scaleY - 4));
+        });
+      }
 
-        if (skelOn && poseDetector) {
-          const poses = await poseDetector.estimatePoses(camImg);
-          poses.forEach(pose => {
-            const kps = pose.keypoints;
-            ctx.strokeStyle = "#38bdf8";
-            ctx.lineWidth = 3;
-            SKELETON_PAIRS.forEach(([i, j]) => {
-              if (kps[i] && kps[j] && kps[i].score > 0.35 && kps[j].score > 0.35) {
-                ctx.beginPath();
-                ctx.moveTo(kps[i].x * scaleX, kps[i].y * scaleY);
-                ctx.lineTo(kps[j].x * scaleX, kps[j].y * scaleY);
-                ctx.stroke();
-              }
-            });
-            kps.forEach(kp => {
-              if (kp.score > 0.35) {
-                ctx.fillStyle = "#facc15";
-                ctx.beginPath();
-                ctx.arc(kp.x * scaleX, kp.y * scaleY, 4.5, 0, 2 * Math.PI);
-                ctx.fill();
-              }
-            });
+      if (skelOn && poseDetector) {
+        const poses = await poseDetector.estimatePoses(camImg);
+        poses.forEach(pose => {
+          const kp = pose.keypoints;
+          ctx.strokeStyle = "#38bdf8";
+          ctx.lineWidth = 2.5;
+          CONNECTIONS.forEach(([i, j]) => {
+            if (kp[i] && kp[j] && kp[i].score > 0.35 && kp[j].score > 0.35) {
+              ctx.beginPath();
+              ctx.moveTo(kp[i].x * scaleX, kp[i].y * scaleY);
+              ctx.lineTo(kp[j].x * scaleX, kp[j].y * scaleY);
+              ctx.stroke();
+            }
           });
-        }
-      } finally {
-        isProcessingAI = false;
+          kp.forEach(pt => {
+            if (pt.score > 0.35) {
+              ctx.fillStyle = "#facc15";
+              ctx.beginPath();
+              ctx.arc(pt.x * scaleX, pt.y * scaleY, 4, 0, 2 * Math.PI);
+              ctx.fill();
+            }
+          });
+        });
       }
     }
 
-    // 5. Bagikan Link ke WA / IG
     function shareLink() {
-      const shareUrl = window.location.origin + window.location.pathname;
+      const shareUrl = PUBLIC_LIVE_URL + "?live=" + Date.now();
       if (navigator.share) {
         navigator.share({
           title: "Live AI CCTV Poskamling",
-          text: "Pantau Live CCTV Poskamling secara real-time di sini:",
+          text: "Pantau Live AI CCTV Poskamling secara real-time:",
           url: shareUrl
-        });
+        }).catch(() => {});
       } else {
         navigator.clipboard.writeText(shareUrl);
-        alert("Link Live CCTV berhasil disalin! Silakan tempel ke grup WA atau IG:\n" + shareUrl);
+        alert("Link Live CCTV Poskamling berhasil disalin! Silakan tempel ke WA/IG:\n" + shareUrl);
       }
     }
 
-    // 6. Tab Galeri Cloud & Galeri MicroSD Jarak Jauh
-    function switchGalleryTab(tab) {
-      activeTab = tab;
+    function switchTab(tab) {
+      currentTab = tab;
       document.getElementById("tabCloud").classList.toggle("active", tab === "cloud");
-      document.getElementById("tabSD").classList.toggle("active", tab === "sd");
-      refreshActiveGallery();
+      document.getElementById("tabSd").classList.toggle("active", tab === "sd");
+      refreshCurrentTab();
     }
 
-    function refreshActiveGallery() {
-      if (activeTab === "cloud") loadGallery();
-      else loadSDGallery();
+    function refreshCurrentTab() {
+      if (currentTab === "cloud") loadGallery();
+      else loadSdList();
     }
 
     async function loadGallery() {
       const grid = document.getElementById("galleryGrid");
-      grid.innerHTML = '<div style="font-size:0.82rem;color:#94a3b8;">Memuat foto Cloud...</div>';
       try {
-        const res = await fetch(CLOUD_URL + "/list_gallery");
+        const res = await fetch(CLOUD_URL + "/list_gallery?t=" + Date.now(), { cache: "no-store" });
         const list = await res.json();
         if (!list.length) {
-          grid.innerHTML = '<div style="font-size:0.82rem;color:#94a3b8;">Belum ada foto Cloud tersimpan.</div>';
+          grid.innerHTML = '<div style="font-size:0.82rem;color:#94a3b8;">Belum ada foto tersimpan di Cloud.</div>';
           return;
         }
         grid.innerHTML = list.map(item => `
@@ -560,31 +521,32 @@
       }
     }
 
-    async function loadSDGallery() {
+    async function loadSdList() {
       const grid = document.getElementById("galleryGrid");
-      grid.innerHTML = '<div style="font-size:0.82rem;color:#38bdf8;">⏳ Mengambil daftar file dari MicroSD ESP32-S3...</div>';
-      try {
-        await sendCmd("SD_LIST");
-        await new Promise(r => setTimeout(r, 2200));
-        const res = await fetch(CLOUD_URL + "/get_sd_list?t=" + Date.now());
-        const list = await res.json();
-        if (!list.length) {
-          grid.innerHTML = '<div style="font-size:0.82rem;color:#94a3b8;">MicroSD kosong atau kamera belum merespons. Klik Muat Ulang.</div>';
-          return;
+      grid.innerHTML = '<div style="font-size:0.82rem;color:#38bdf8;">⏳ Meminta daftar file dari MicroSD ESP32-S3...</div>';
+      await sendCmd("SD_LIST");
+      setTimeout(async () => {
+        try {
+          const res = await fetch(CLOUD_URL + "/get_sd_list?t=" + Date.now(), { cache: "no-store" });
+          const list = await res.json();
+          if (!list.length) {
+            grid.innerHTML = '<div style="font-size:0.82rem;color:#94a3b8;">Daftar MicroSD kosong atau ESP32 sedang sibuk. Klik Muat Ulang.</div>';
+            return;
+          }
+          grid.innerHTML = list.map(f => `
+            <div class="sd-file-card" onclick="openSdPhoto('${f.name}')">
+              <div style="font-size:1.5rem;">🖼️</div>
+              <div style="font-size:0.78rem;color:#f1f5f9;font-weight:600;margin-top:4px;">${f.name}</div>
+              <div style="font-size:0.68rem;color:#94a3b8;">${Math.round(f.size / 1024)} KB</div>
+            </div>
+          `).join("");
+        } catch (e) {
+          grid.innerHTML = '<div style="font-size:0.82rem;color:#f87171;">Gagal membaca daftar MicroSD.</div>';
         }
-        grid.innerHTML = list.map(item => `
-          <div class="sd-card-item" onclick="openSDPhoto('${item.name}')">
-            <div style="font-size:1.5rem;">🖼️</div>
-            <div class="sd-name">${item.name}</div>
-            <div class="sd-size">${Math.round(item.size / 1024)} KB • Klik buka</div>
-          </div>
-        `).join("");
-      } catch (e) {
-        grid.innerHTML = '<div style="font-size:0.82rem;color:#f87171;">Gagal membaca daftar MicroSD.</div>';
-      }
+      }, 2200);
     }
 
-    async function openSDPhoto(filename) {
+    async function openSdPhoto(filename) {
       const modal = document.getElementById("sdModal");
       const title = document.getElementById("sdModalTitle");
       const img = document.getElementById("sdModalImg");
@@ -593,28 +555,22 @@
       img.src = "";
 
       await sendCmd("SD_VIEW:" + filename);
-      for (let attempt = 0; attempt < 10; attempt++) {
-        await new Promise(r => setTimeout(r, 700));
-        const checkUrl = `${CLOUD_URL}/view_sd_photo?file=${encodeURIComponent(filename)}&t=${Date.now()}`;
-        const res = await fetch(checkUrl);
+      let tries = 0;
+      const timer = setInterval(async () => {
+        tries++;
+        const res = await fetch(CLOUD_URL + "/view_sd_photo?file=" + encodeURIComponent(filename) + "&t=" + Date.now(), { cache: "no-store" });
         if (res.status === 200) {
+          clearInterval(timer);
           const blob = await res.blob();
           img.src = URL.createObjectURL(blob);
-          title.textContent = "💾 " + filename + " (MicroSD ESP32-S3)";
-          return;
+          title.textContent = "💾 " + filename + " (MicroSD Poskamling)";
+        } else if (tries > 12) {
+          clearInterval(timer);
+          title.textContent = "❌ Gagal memuat foto dari MicroSD. Coba klik lagi.";
         }
-      }
-      title.textContent = "⚠️ Waktu habis memuat " + filename + ", silakan klik ulang.";
+      }, 600);
     }
 
-    function closeModal(e) {
-      if (e.target.id === "sdModal") {
-        document.getElementById("sdModal").style.display = "none";
-      }
-    }
-
-    streamLoop();
-    audioLoop();
     loadGallery();
   </script>
 </body>
