@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AI CCTV Poskamling — Live Monitoring</title>
-  <script src="https://cdn.ably.com/lib/ably.min-2.js"></script>
+  <script src="https://cdn.ably.com/lib/ably.min-3.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0"></script>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3"></script>
   <style>
@@ -188,7 +188,8 @@
     let cocoModel = null;
     let audioCtx = null;
 
-    const ably = new Ably.Realtime({
+    // 1. Koneksi Ably SDK v3 (AblyPubSub) khusus akun paket MAU
+    const ably = AblyPubSub.createClient({
       key: ABLY_KEY,
       clientId: "web_viewer_" + Math.floor(Math.random() * 100000)
     });
@@ -214,6 +215,7 @@
       statusBadge.classList.add("error");
     });
 
+    // 2. Terima Aliran Video Biner Real-Time
     videoCh.subscribe((msg) => {
       if (!msg.data) return;
       const bytes = new Uint8Array(msg.data);
@@ -235,6 +237,7 @@
       }
     });
 
+    // 3. Terima Audio Mic POSKAMLING Real-Time
     audioCh.subscribe((msg) => {
       if (!micOn || !msg.data) return;
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
@@ -273,6 +276,7 @@
       sendCmd(micOn ? "MIC_ON" : "MIC_OFF");
     }
 
+    // 4. Walkie-Talkie PTT
     let mediaRecorder = null;
     let audioChunks = [];
     async function startTalk(e) {
@@ -326,6 +330,7 @@
       sendCmd("PLAY_TALK");
     }
 
+    // 5. AI Deteksi Objek (COCO-SSD)
     async function toggleAI() {
       aiOn = !aiOn;
       const btn = document.getElementById("btnAi");
@@ -360,6 +365,7 @@
       });
     }
 
+    // 6. Bagikan Link ke WA / IG
     function shareLink() {
       const shareUrl = window.location.origin + window.location.pathname;
       if (navigator.share) {
@@ -374,6 +380,7 @@
       }
     }
 
+    // 7. Galeri Foto Cloud
     async function loadGallery() {
       const grid = document.getElementById("galleryGrid");
       try {
