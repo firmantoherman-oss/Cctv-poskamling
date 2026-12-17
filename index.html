@@ -145,7 +145,7 @@
   <div class="video-box">
     <img id="camImg" alt="Menunggu aliran kamera..." />
     <canvas id="aiCanvas"></canvas>
-    <div class="hud" id="hudInfo">FPS: 0 | Ably Global Real-Time</div>
+    <div class="hud" id="hudInfo">FPS: 0 | Ably Real-Time (Low Latency)</div>
   </div>
 
   <div class="controls">
@@ -181,6 +181,7 @@
 
     let frameCount = 0;
     let lastFpsTime = Date.now();
+    let lastCamTs = 0;
     let sirenOn = false;
     let micOn = false;
     let aiOn = false;
@@ -192,7 +193,6 @@
       clientId: "web_viewer_" + Math.floor(Math.random() * 100000)
     });
 
-    // Subscribe ke kedua format nama channel (titik dua ':' dan garis miring '/')
     const videoChColon = ably.channels.get("poskamling:video");
     const videoChSlash = ably.channels.get("poskamling/video");
     const audioChColon = ably.channels.get("poskamling:audio");
@@ -217,28 +217,60 @@
       statusBadge.classList.add("error");
     });
 
-    function extractBase64(data) {
+    function decodeRawString(data) {
       if (!data) return "";
-      if (typeof data === "string") return data.replace(/[^A-Za-z0-9+/=]/g, "");
-      if (data instanceof Uint8Array) return new TextDecoder().decode(data).replace(/[^A-Za-z0-9+/=]/g, "");
-      if (data instanceof ArrayBuffer) return new TextDecoder().decode(new Uint8Array(data)).replace(/[^A-Za-z0-9+/=]/g, "");
-      if (ArrayBuffer.isView(data)) return new TextDecoder().decode(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)).replace(/[^A-Za-z0-9+/=]/g, "");
+      if (typeof data === "string") return data;
+      if (data instanceof Uint8Array) return new TextDecoder().decode(data);
+      if (data instanceof ArrayBuffer) return new TextDecoder().decode(new Uint8Array(data));
+      if (ArrayBuffer.isView(data)) return new TextDecoder().decode(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
       return "";
     }
 
-    function handleVideoMsg(msg) {
-      const b64 = extractBase64(msg.data);
-      if (b64.length < 100) return;
+    let latestB64 = null;
+    let renderScheduled = false;
+
+    function renderLoop() {
+      renderScheduled = false;
+      if (!latestB64) return;
+      const b64ToDraw = latestB64;
+      latestB64 = null;
 
       camImg.onload = () => {
         if (aiOn && cocoModel) runAIDetection();
       };
-      camImg.src = "data:image/jpeg;base64," + b64;
+      camImg.src = "data:image/jpeg;base64," + b64ToDraw;
+    }
+
+    function handleVideoMsg(msg) {
+      if (msg.timestamp && (Date.now() - msg.timestamp > 1200)) return;
+
+      const raw = decodeRawString(msg.data);
+      if (raw.length < 100) return;
+
+      let b64 = raw;
+      const sep = raw.indexOf("|");
+      if (sep > 0 && sep < 15) {
+        const ts = parseInt(raw.substring(0, sep), 10);
+        if (!isNaN(ts)) {
+          if (ts < lastCamTs && (lastCamTs - ts) < 60000) return;
+          lastCamTs = ts;
+        }
+        b64 = raw.substring(sep + 1);
+      }
+
+      b64 = b64.replace(/[^A-Za-z0-9+/=]/g, "");
+      if (b64.length < 100) return;
+
+      latestB64 = b64;
+      if (!renderScheduled) {
+        renderScheduled = true;
+        requestAnimationFrame(renderLoop);
+      }
 
       frameCount++;
       const now = Date.now();
       if (now - lastFpsTime >= 1000) {
-        hudInfo.textContent = `FPS: ${frameCount} | Ably Global Real-Time`;
+        hudInfo.textContent = `FPS: ${frameCount} | Ably Real-Time (Low Latency)`;
         frameCount = 0;
         lastFpsTime = now;
       }
@@ -249,7 +281,8 @@
 
     function handleAudioMsg(msg) {
       if (!micOn) return;
-      const b64 = extractBase64(msg.data);
+      if (msg.timestamp && (Date.now() - msg.timestamp > 1200)) return;
+      const b64 = decodeRawString(msg.data).replace(/[^A-Za-z0-9+/=]/g, "");
       if (b64.length < 4) return;
 
       const bin = atob(b64);
