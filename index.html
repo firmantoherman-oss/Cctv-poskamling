@@ -41,6 +41,7 @@
       color: #fbbf24;
     }
     .badge.connected { background: #064e3b; color: #34d399; border: 1px solid #10b981; }
+    .badge.error { background: #7f1d1d; color: #fca5a5; border: 1px solid #ef4444; }
     .video-box {
       position: relative;
       width: 100%;
@@ -187,14 +188,18 @@
     let cocoModel = null;
     let audioCtx = null;
 
-    // 1. Koneksi Real-Time Ably
-    const ably = new Ably.Realtime({ key: ABLY_KEY });
-    const videoCh = ably.channels.get("poskamling/video");
-    const audioCh = ably.channels.get("poskamling/audio");
-    const cmdCh   = ably.channels.get("poskamling/cmd");
+    const ably = new Ably.Realtime({
+      key: ABLY_KEY,
+      clientId: "web_viewer_" + Math.floor(Math.random() * 100000)
+    });
+
+    const videoCh = ably.channels.get("poskamling:video");
+    const audioCh = ably.channels.get("poskamling:audio");
+    const cmdCh   = ably.channels.get("poskamling:cmd");
 
     ably.connection.on("connected", () => {
       statusBadge.textContent = "🟢 Terhubung (Ably Live)";
+      statusBadge.classList.remove("error");
       statusBadge.classList.add("connected");
     });
 
@@ -203,10 +208,16 @@
       statusBadge.classList.remove("connected");
     });
 
-    // 2. Terima Aliran Video Biner Real-Time
+    ably.connection.on("failed", (err) => {
+      statusBadge.textContent = "🔴 Gagal Ably: " + (err.reason ? err.reason.message : "Error");
+      statusBadge.classList.remove("connected");
+      statusBadge.classList.add("error");
+    });
+
     videoCh.subscribe((msg) => {
       if (!msg.data) return;
-      const blob = new Blob([msg.data], { type: "image/jpeg" });
+      const bytes = new Uint8Array(msg.data);
+      const blob = new Blob([bytes], { type: "image/jpeg" });
       const url = URL.createObjectURL(blob);
       camImg.onload = () => {
         if (prevObjectUrl) URL.revokeObjectURL(prevObjectUrl);
@@ -224,11 +235,11 @@
       }
     });
 
-    // 3. Terima Audio Mic POSKAMLING Real-Time
     audioCh.subscribe((msg) => {
       if (!micOn || !msg.data) return;
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
-      const pcm16 = new Int16Array(msg.data);
+      const rawBytes = new Uint8Array(msg.data);
+      const pcm16 = new Int16Array(rawBytes.buffer);
       const float32 = new Float32Array(pcm16.length);
       for (let i = 0; i < pcm16.length; i++) float32[i] = pcm16[i] / 32768.0;
 
@@ -262,7 +273,6 @@
       sendCmd(micOn ? "MIC_ON" : "MIC_OFF");
     }
 
-    // 4. Walkie-Talkie PTT
     let mediaRecorder = null;
     let audioChunks = [];
     async function startTalk(e) {
@@ -316,7 +326,6 @@
       sendCmd("PLAY_TALK");
     }
 
-    // 5. AI Deteksi Objek (COCO-SSD)
     async function toggleAI() {
       aiOn = !aiOn;
       const btn = document.getElementById("btnAi");
@@ -351,7 +360,6 @@
       });
     }
 
-    // 6. Bagikan Link ke WA / IG
     function shareLink() {
       const shareUrl = window.location.origin + window.location.pathname;
       if (navigator.share) {
@@ -366,7 +374,6 @@
       }
     }
 
-    // 7. Galeri Foto Cloud
     async function loadGallery() {
       const grid = document.getElementById("galleryGrid");
       try {
