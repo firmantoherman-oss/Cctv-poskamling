@@ -192,9 +192,13 @@
       clientId: "web_viewer_" + Math.floor(Math.random() * 100000)
     });
 
-    const videoCh = ably.channels.get("poskamling:video");
-    const audioCh = ably.channels.get("poskamling:audio");
-    const cmdCh   = ably.channels.get("poskamling:cmd");
+    // Subscribe ke kedua format nama channel (titik dua ':' dan garis miring '/')
+    const videoChColon = ably.channels.get("poskamling:video");
+    const videoChSlash = ably.channels.get("poskamling/video");
+    const audioChColon = ably.channels.get("poskamling:audio");
+    const audioChSlash = ably.channels.get("poskamling/audio");
+    const cmdCh        = ably.channels.get("poskamling:cmd");
+    const cmdChSlash   = ably.channels.get("poskamling/cmd");
 
     ably.connection.on("connected", () => {
       statusBadge.textContent = "🟢 Terhubung (Ably Live)";
@@ -213,15 +217,17 @@
       statusBadge.classList.add("error");
     });
 
-    // Terima Base64 String langsung dari ESP32-S3 -> Data URI (100% langsung tampil!)
-    videoCh.subscribe((msg) => {
-      if (!msg.data) return;
-      let b64 = "";
-      if (typeof msg.data === "string") {
-        b64 = msg.data;
-      } else if (msg.data instanceof Uint8Array || msg.data instanceof ArrayBuffer) {
-        b64 = new TextDecoder().decode(msg.data);
-      }
+    function extractBase64(data) {
+      if (!data) return "";
+      if (typeof data === "string") return data.replace(/[^A-Za-z0-9+/=]/g, "");
+      if (data instanceof Uint8Array) return new TextDecoder().decode(data).replace(/[^A-Za-z0-9+/=]/g, "");
+      if (data instanceof ArrayBuffer) return new TextDecoder().decode(new Uint8Array(data)).replace(/[^A-Za-z0-9+/=]/g, "");
+      if (ArrayBuffer.isView(data)) return new TextDecoder().decode(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)).replace(/[^A-Za-z0-9+/=]/g, "");
+      return "";
+    }
+
+    function handleVideoMsg(msg) {
+      const b64 = extractBase64(msg.data);
       if (b64.length < 100) return;
 
       camImg.onload = () => {
@@ -236,12 +242,14 @@
         frameCount = 0;
         lastFpsTime = now;
       }
-    });
+    }
 
-    // Terima Audio Base64 dari Mic ESP32-S3
-    audioCh.subscribe((msg) => {
-      if (!micOn || !msg.data) return;
-      let b64 = typeof msg.data === "string" ? msg.data : new TextDecoder().decode(msg.data);
+    videoChColon.subscribe(handleVideoMsg);
+    videoChSlash.subscribe(handleVideoMsg);
+
+    function handleAudioMsg(msg) {
+      if (!micOn) return;
+      const b64 = extractBase64(msg.data);
       if (b64.length < 4) return;
 
       const bin = atob(b64);
@@ -259,10 +267,14 @@
       src.buffer = buffer;
       src.connect(audioCtx.destination);
       src.start();
-    });
+    }
+
+    audioChColon.subscribe(handleAudioMsg);
+    audioChSlash.subscribe(handleAudioMsg);
 
     function sendCmd(c) {
       cmdCh.publish("control", c);
+      cmdChSlash.publish("control", c);
       if (c === "PHOTO") setTimeout(loadGallery, 2500);
     }
 
