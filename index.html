@@ -188,7 +188,22 @@
     let cocoModel = null;
     let audioCtx = null;
 
-    // 1. Koneksi Ably SDK v3 (AblyPubSub) khusus akun paket MAU
+    // Helper konversi universal data Ably v3 (Uint8Array / ArrayBuffer / Base64)
+    function toUint8Array(data) {
+      if (!data) return null;
+      if (data instanceof Uint8Array) return data;
+      if (data instanceof ArrayBuffer) return new Uint8Array(data);
+      if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+      if (typeof data === "string") {
+        const bin = atob(data);
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        return arr;
+      }
+      if (data.data && Array.isArray(data.data)) return new Uint8Array(data.data);
+      return null;
+    }
+
     const ably = AblyPubSub.createClient({
       key: ABLY_KEY,
       clientId: "web_viewer_" + Math.floor(Math.random() * 100000)
@@ -215,10 +230,10 @@
       statusBadge.classList.add("error");
     });
 
-    // 2. Terima Aliran Video Biner Real-Time
     videoCh.subscribe((msg) => {
-      if (!msg.data) return;
-      const bytes = new Uint8Array(msg.data);
+      const bytes = toUint8Array(msg.data);
+      if (!bytes || bytes.length < 100) return;
+
       const blob = new Blob([bytes], { type: "image/jpeg" });
       const url = URL.createObjectURL(blob);
       camImg.onload = () => {
@@ -237,12 +252,13 @@
       }
     });
 
-    // 3. Terima Audio Mic POSKAMLING Real-Time
     audioCh.subscribe((msg) => {
-      if (!micOn || !msg.data) return;
+      if (!micOn) return;
+      const rawBytes = toUint8Array(msg.data);
+      if (!rawBytes || rawBytes.length < 2) return;
+
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
-      const rawBytes = new Uint8Array(msg.data);
-      const pcm16 = new Int16Array(rawBytes.buffer);
+      const pcm16 = new Int16Array(rawBytes.buffer, rawBytes.byteOffset, Math.floor(rawBytes.byteLength / 2));
       const float32 = new Float32Array(pcm16.length);
       for (let i = 0; i < pcm16.length; i++) float32[i] = pcm16[i] / 32768.0;
 
@@ -276,7 +292,6 @@
       sendCmd(micOn ? "MIC_ON" : "MIC_OFF");
     }
 
-    // 4. Walkie-Talkie PTT
     let mediaRecorder = null;
     let audioChunks = [];
     async function startTalk(e) {
@@ -330,7 +345,6 @@
       sendCmd("PLAY_TALK");
     }
 
-    // 5. AI Deteksi Objek (COCO-SSD)
     async function toggleAI() {
       aiOn = !aiOn;
       const btn = document.getElementById("btnAi");
@@ -365,7 +379,6 @@
       });
     }
 
-    // 6. Bagikan Link ke WA / IG
     function shareLink() {
       const shareUrl = window.location.origin + window.location.pathname;
       if (navigator.share) {
@@ -380,7 +393,6 @@
       }
     }
 
-    // 7. Galeri Foto Cloud
     async function loadGallery() {
       const grid = document.getElementById("galleryGrid");
       try {
