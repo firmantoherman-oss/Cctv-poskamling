@@ -28,7 +28,7 @@
     .status-badge.offline { background: #7f1d1d; color: #fca5a5; }
 
     .video-box { position: relative; width: 100%; aspect-ratio: 4 / 3; background: #020617; border-radius: 14px; overflow: hidden; border: 1px solid var(--border); }
-    #liveImg { width: 100%; height: 100%; object-fit: contain; display: block; }
+    #liveCanvas { width: 100%; height: 100%; object-fit: contain; display: block; }
     #overlayCanvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
     .hud-bar { position: absolute; bottom: 0; left: 0; right: 0; background: linear-gradient(transparent, rgba(0,0,0,0.85)); padding: 10px 14px; display: flex; justify-content: space-between; font-size: 0.82rem; color: #e2e8f0; }
 
@@ -52,6 +52,7 @@
     .thumb-card img { width: 100%; height: 95px; object-fit: cover; display: block; }
     .thumb-card .meta { padding: 6px; font-size: 0.72rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .sd-item { background: #0f172a; border: 1px solid var(--border); padding: 10px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem; margin-bottom: 6px; cursor: pointer; }
+    .sd-item:hover { border-color: var(--primary); }
 
     /* Modal */
     .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.88); z-index: 50; align-items: center; justify-content: center; padding: 16px; }
@@ -69,8 +70,8 @@
   </header>
 
   <div class="video-box">
-    <img id="liveImg" crossorigin="anonymous" alt="Live Stream Poskamling" />
-    <canvas id="overlayCanvas"></canvas>
+    <canvas id="liveCanvas" width="640" height="480"></canvas>
+    <canvas id="overlayCanvas" width="640" height="480"></canvas>
     <div class="hud-bar">
       <span id="fpsLabel">FPS: 0 | VGA 640x480</span>
       <span id="aiBadge">AI: Stand-by</span>
@@ -131,7 +132,8 @@
 <script>
   const WORKER_URL = "https://cctv-poskamling.firmantoherman.workers.dev";
 
-  const liveImg = document.getElementById("liveImg");
+  const liveCanvas = document.getElementById("liveCanvas");
+  const liveCtx = liveCanvas.getContext("2d");
   const canvas = document.getElementById("overlayCanvas");
   const ctx = canvas.getContext("2d");
   const connStatus = document.getElementById("connStatus");
@@ -150,7 +152,6 @@
   let aiBusy = false;
   let currentModalId = null;
 
-  // Audio Player Web untuk Mic INMP441
   let audioCtx = null;
   let lastAudioTs = 0;
   let audioTimer = null;
@@ -167,33 +168,41 @@
     framesSinceLastSec = 0;
   }, 1000);
 
-  // ================= TURBO DOUBLE-BUFFER IMAGE PRELOADER (ANTI-LAG) =================
-  const preloader = new Image();
-  preloader.crossOrigin = "anonymous";
+  // ================= PARALLEL 2-WORKER BITMAP PIPELINE =================
+  async function streamWorkerLoop() {
+    while (isStreaming) {
+      try {
+        const res = await fetch(`${WORKER_URL}/get_frame?t=${performance.now()}`, { cache: "no-store" });
+        if (res.ok) {
+          const blob = await res.blob();
+          const bitmap = await createImageBitmap(blob);
+          liveCtx.drawImage(bitmap, 0, 0, liveCanvas.width, liveCanvas.height);
+          bitmap.close();
 
-  function pumpNextFrame() {
-    if (!isStreaming) return;
-    preloader.src = `${WORKER_URL}/get_frame?t=${performance.now()}`;
+          framesSinceLastSec++;
+          connStatus.textContent = "🟢 Live Terhubung";
+          connStatus.className = "status-badge online";
+          runAIOnCanvas();
+        } else {
+          await new Promise(r => setTimeout(r, 250));
+        }
+      } catch (e) {
+        connStatus.textContent = "🟡 Menyambung Ulang...";
+        connStatus.className = "status-badge";
+        await new Promise(r => setTimeout(r, 400));
+      }
+    }
   }
 
-  preloader.onload = () => {
-    liveImg.src = preloader.src;
-    framesSinceLastSec++;
-    connStatus.textContent = "🟢 Live Terhubung";
-    connStatus.className = "status-badge online";
-    runAIOnFrame();
-    if (isStreaming) requestAnimationFrame(pumpNextFrame);
-  };
-
-  preloader.onerror = () => {
-    connStatus.textContent = "🟡 Menunggu Frame Kamera...";
-    connStatus.className = "status-badge";
-    if (isStreaming) setTimeout(pumpNextFrame, 300);
-  };
+  function startParallelStream() {
+    isStreaming = true;
+    streamWorkerLoop();
+    setTimeout(streamWorkerLoop, 25);
+  }
 
   function reloadStream() {
     isStreaming = false;
-    setTimeout(() => { isStreaming = true; pumpNextFrame(); }, 100);
+    setTimeout(startParallelStream, 150);
   }
 
   // Kirim Perintah ke ESP32
@@ -221,7 +230,7 @@
     await sendCmd(sirenOn ? "SIREN_ON" : "SIREN_OFF");
   }
 
-  // ================= MIC ON-DEMAND (0% GANGGU FPS SAAT OFF) =================
+  // ================= MIC ON-DEMAND =================
   async function toggleMic() {
     micOn = !micOn;
     const btn = document.getElementById("btnMic");
@@ -294,18 +303,16 @@
     aiBadge.textContent = "AI: Stand-by";
   }
 
-  async function runAIOnFrame() {
-    if ((!detectOn && !skeletonOn) || aiBusy || !liveImg.naturalWidth) return;
+  async function runAIOnCanvas() {
+    if ((!detectOn && !skeletonOn) || aiBusy) return;
     aiBusy = true;
 
-    canvas.width = liveImg.naturalWidth;
-    canvas.height = liveImg.naturalHeight;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-
     let statusParts = [];
+
     try {
       if (detectOn && cocoModel) {
-        const predictions = await cocoModel.detect(liveImg);
+        const predictions = await cocoModel.detect(liveCanvas);
         statusParts.push(`Objek: ${predictions.length}`);
         predictions.forEach(p => {
           const [x, y, w, h] = p.bbox;
@@ -325,7 +332,7 @@
       }
 
       if (skeletonOn && poseDetector) {
-        const poses = await poseDetector.estimatePoses(liveImg);
+        const poses = await poseDetector.estimatePoses(liveCanvas);
         statusParts.push(`Pose: ${poses.length}`);
         const adjacentPairs = poseDetection.util.getAdjacentPairs(poseDetection.SupportedModels.MoveNet);
 
@@ -408,7 +415,7 @@
     openShareMenu();
   }
 
-  // ================= GALERI CLOUD & MICROSD =================
+  // ================= GALERI CLOUD & MICROSD (AUTO-RETRY POLLING) =================
   function switchTab(tab) {
     document.getElementById("tabCloud").classList.toggle("active", tab === "cloud");
     document.getElementById("tabSD").classList.toggle("active", tab === "sd");
@@ -457,26 +464,42 @@
 
   async function loadSDGallery() {
     const box = document.getElementById("sdView");
-    box.innerHTML = "⏳ Meminta daftar file dari MicroSD ESP32...";
+    box.innerHTML = "⏳ Sinkronisasi daftar file MicroSD dari ESP32...";
     await sendCmd("SD_LIST");
-    setTimeout(async () => {
+
+    let tries = 0;
+    const pollList = setInterval(async () => {
+      tries++;
       try {
-        const res = await fetch(`${WORKER_URL}/get_sd_list`);
+        const res = await fetch(`${WORKER_URL}/get_sd_list?t=${Date.now()}`, { cache: "no-store" });
         const files = await res.json();
-        if (!files.length) {
-          box.innerHTML = "<p style='color:#94a3b8;'>MicroSD kosong atau belum merespons.</p>";
-          return;
+        if (Array.isArray(files) && files.length > 0) {
+          clearInterval(pollList);
+          box.innerHTML = `
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <span style="font-size:0.82rem; color:#94a3b8;">Ditemukan ${files.length} foto di MicroSD:</span>
+              <button style="padding:5px 10px; font-size:0.78rem;" onclick="loadSDGallery()">🔄 Segarkan</button>
+            </div>
+          ` + files.map(f => `
+            <div class="sd-item" onclick="openSDPhoto('${f}')">
+              <span>📄 ${f}</span>
+              <span style="color:#60a5fa;">Buka Foto →</span>
+            </div>
+          `).join("");
+        } else if (tries >= 6) {
+          clearInterval(pollList);
+          box.innerHTML = `
+            <p style="color:#94a3b8; margin-bottom:8px;">MicroSD kosong atau ESP32 sedang sibuk.</p>
+            <button style="padding:7px 12px; font-size:0.82rem;" onclick="loadSDGallery()">🔄 Coba Muat Ulang MicroSD</button>
+          `;
         }
-        box.innerHTML = files.map(f => `
-          <div class="sd-item" onclick="openSDPhoto('${f}')">
-            <span>📄 ${f}</span>
-            <span style="color:#60a5fa;">Buka Foto →</span>
-          </div>
-        `).join("");
       } catch (e) {
-        box.innerHTML = "<p style='color:#fca5a5;'>Gagal membaca daftar MicroSD.</p>";
+        if (tries >= 6) {
+          clearInterval(pollList);
+          box.innerHTML = "<p style='color:#fca5a5;'>Gagal membaca daftar MicroSD.</p>";
+        }
       }
-    }, 1800);
+    }, 1000);
   }
 
   async function openSDPhoto(filename) {
@@ -508,8 +531,7 @@
     document.getElementById("photoModal").classList.remove("open");
   }
 
-  // Mulai streaming turbo & muat galeri
-  pumpNextFrame();
+  startParallelStream();
   loadCloudGallery();
 </script>
 </body>
